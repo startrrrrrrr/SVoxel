@@ -1,0 +1,310 @@
+{
+  "schema": "svoxel.building.v1",
+  "project_id": "modern_cottage",
+  "prompt": "单层现代小屋，18×12，南侧入口，东南露台",
+  "coordinates": "blocks_xyz_east_up_south_inclusive",
+  "floor_count": 1,
+  "staircase": null,
+  "partitions": [],
+  "palette": "white",
+  "roof_shell": "solid",
+  "chimney": null,
+  "volumes": [
+    {
+      "id": "living",
+      "bounds": [
+        -9,
+        1,
+        -6,
+        3,
+        4,
+        5
+      ],
+      "roof": {
+        "profile": "gable_x",
+        "overhang": 1,
+        "rise_half_blocks": 3
+      }
+    },
+    {
+      "id": "service",
+      "bounds": [
+        4,
+        1,
+        -6,
+        8,
+        4,
+        1
+      ],
+      "roof": {
+        "profile": "shed_north",
+        "overhang": 1,
+        "rise_half_blocks": 3
+      }
+    }
+  ],
+  "slabs": [
+    {
+      "id": "base",
+      "bounds": [
+        -10,
+        0,
+        -7,
+        9,
+        0,
+        6
+      ],
+      "kind": "foundation",
+      "facade": null,
+      "follow_footprint": false,
+      "guard_edges": []
+    },
+    {
+      "id": "porch",
+      "bounds": [
+        0,
+        0,
+        7,
+        3,
+        0,
+        7
+      ],
+      "kind": "entry_step",
+      "facade": null,
+      "follow_footprint": false,
+      "guard_edges": []
+    },
+    {
+      "id": "deck",
+      "bounds": [
+        4,
+        1,
+        2,
+        9,
+        1,
+        5
+      ],
+      "kind": "terrace",
+      "facade": null,
+      "follow_footprint": false,
+      "guard_edges": []
+    },
+    {
+      "id": "canopy",
+      "bounds": [
+        -1,
+        5,
+        7,
+        4,
+        5,
+        8
+      ],
+      "kind": "canopy",
+      "facade": null,
+      "follow_footprint": false,
+      "guard_edges": []
+    }
+  ],
+  "openings": [
+    {
+      "id": "living_left",
+      "bounds": [
+        -7,
+        2,
+        5,
+        -5,
+        3,
+        5
+      ],
+      "kind": "window",
+      "facade": "south",
+      "recess": 1,
+      "jamb": "plain"
+    },
+    {
+      "id": "living_right",
+      "bounds": [
+        -3,
+        2,
+        5,
+        -1,
+        3,
+        5
+      ],
+      "kind": "window",
+      "facade": "south",
+      "recess": 1,
+      "jamb": "plain"
+    },
+    {
+      "id": "dining",
+      "bounds": [
+        5,
+        2,
+        1,
+        6,
+        3,
+        1
+      ],
+      "kind": "window",
+      "facade": "south",
+      "recess": 1,
+      "jamb": "plain"
+    },
+    {
+      "id": "bed_left",
+      "bounds": [
+        -7,
+        2,
+        -6,
+        -6,
+        3,
+        -6
+      ],
+      "kind": "window",
+      "facade": "north",
+      "recess": 1,
+      "jamb": "plain"
+    },
+    {
+      "id": "bed_right",
+      "bounds": [
+        -3,
+        2,
+        -6,
+        -2,
+        3,
+        -6
+      ],
+      "kind": "window",
+      "facade": "north",
+      "recess": 1,
+      "jamb": "plain"
+    },
+    {
+      "id": "service_north",
+      "bounds": [
+        3,
+        2,
+        -6,
+        4,
+        3,
+        -6
+      ],
+      "kind": "window",
+      "facade": "north",
+      "recess": 1,
+      "jamb": "plain"
+    },
+    {
+      "id": "kitchen_east",
+      "bounds": [
+        8,
+        2,
+        -2,
+        8,
+        3,
+        -1
+      ],
+      "kind": "window",
+      "facade": "east",
+      "recess": 1,
+      "jamb": "plain"
+    },
+    {
+      "id": "bath_high",
+      "bounds": [
+        8,
+        3,
+        -4,
+        8,
+        3,
+        -4
+      ],
+      "kind": "window",
+      "facade": "east",
+      "recess": 1,
+      "jamb": "plain"
+    },
+    {
+      "id": "living_west",
+      "bounds": [
+        -9,
+        2,
+        -3,
+        -9,
+        3,
+        -2
+      ],
+      "kind": "window",
+      "facade": "west",
+      "recess": 1,
+      "jamb": "plain"
+    },
+    {
+      "id": "entry",
+      "bounds": [
+        2,
+        1,
+        5,
+        2,
+        3,
+        5
+      ],
+      "kind": "door",
+      "facade": "south",
+      "recess": 0,
+      "jamb": "plain"
+    }
+  ],
+  "zones": [
+    {
+      "id": "living_zone",
+      "bounds": [
+        -7,
+        1,
+        1,
+        1,
+        3,
+        3
+      ],
+      "role": "living_dining"
+    },
+    {
+      "id": "sleep_zone",
+      "bounds": [
+        -7,
+        1,
+        -4,
+        0,
+        3,
+        -1
+      ],
+      "role": "bedroom"
+    },
+    {
+      "id": "kitchen_zone",
+      "bounds": [
+        5,
+        1,
+        -4,
+        6,
+        3,
+        -1
+      ],
+      "role": "kitchen"
+    },
+    {
+      "id": "bath_zone",
+      "bounds": [
+        3,
+        1,
+        -4,
+        4,
+        3,
+        -2
+      ],
+      "role": "bathroom"
+    }
+  ]
+}

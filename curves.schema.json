@@ -1,0 +1,268 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "SVoxel 1.0.0 三维曲线规格",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "points",
+    "curves"
+  ],
+  "properties": {
+    "schema": {
+      "const": "svoxel.curves.v1"
+    },
+    "tolerance": {
+      "description": "曲线到采样折线的弦误差上限，单位为方块。",
+      "type": "number",
+      "minimum": 0.001,
+      "maximum": 0.25,
+      "default": 0.0625
+    },
+    "points": {
+      "type": "object",
+      "propertyNames": {
+        "$ref": "#/$defs/id"
+      },
+      "minProperties": 1,
+      "maxProperties": 65536,
+      "additionalProperties": {
+        "type": "array",
+        "description": "[X 东, Y 上, Z 南]，整数为方块中心。",
+        "items": {
+          "type": "number",
+          "minimum": -30000000,
+          "maximum": 30000000
+        },
+        "minItems": 3,
+        "maxItems": 3
+      }
+    },
+    "curves": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 4096,
+      "items": {
+        "$ref": "#/$defs/edge"
+      }
+    },
+    "paths": {
+      "type": "array",
+      "maxItems": 4096,
+      "items": {
+        "$ref": "#/$defs/path"
+      }
+    }
+  },
+  "$defs": {
+    "id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^(?!-)[^\\s\\u0000-\\u001f\\u007f]+$"
+    },
+    "edge": {
+      "type": "object",
+      "required": [
+        "type",
+        "points"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "block": {
+          "enum": [
+            "minecraft:white_concrete",
+            "minecraft:light_gray_concrete",
+            "minecraft:gray_concrete",
+            "minecraft:black_concrete",
+            "minecraft:brown_concrete",
+            "minecraft:red_concrete",
+            "minecraft:orange_concrete",
+            "minecraft:yellow_concrete",
+            "minecraft:lime_concrete",
+            "minecraft:green_concrete",
+            "minecraft:cyan_concrete",
+            "minecraft:light_blue_concrete",
+            "minecraft:blue_concrete",
+            "minecraft:purple_concrete",
+            "minecraft:magenta_concrete",
+            "minecraft:pink_concrete",
+            "minecraft:stone",
+            "minecraft:quartz_block",
+            "minecraft:stone_bricks",
+            "minecraft:oak_planks"
+          ],
+          "default": "minecraft:white_concrete"
+        }
+      },
+      "oneOf": [
+        {
+          "description": "起点、终点",
+          "properties": {
+            "type": {
+              "const": "line"
+            },
+            "points": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/id"
+              },
+              "minItems": 2,
+              "maxItems": 2
+            }
+          }
+        },
+        {
+          "description": "起点、必须经过的点、终点",
+          "properties": {
+            "type": {
+              "const": "arc3"
+            },
+            "points": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/id"
+              },
+              "minItems": 3,
+              "maxItems": 3
+            }
+          }
+        },
+        {
+          "description": "起点、控制点一、控制点二、终点",
+          "properties": {
+            "type": {
+              "const": "bezier3"
+            },
+            "points": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/id"
+              },
+              "minItems": 4,
+              "maxItems": 4
+            }
+          }
+        },
+        {
+          "description": "依次经过的点，闭环时重复第一个点名",
+          "properties": {
+            "type": {
+              "const": "catmull_rom"
+            },
+            "points": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/id"
+              },
+              "minItems": 3
+            }
+          }
+        },
+        {
+          "description": "起点、终点。axes 为中心和两条半轴的端点",
+          "properties": {
+            "type": {
+              "const": "ellipse"
+            },
+            "points": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/id"
+              },
+              "minItems": 2,
+              "maxItems": 2
+            },
+            "axes": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/id"
+              },
+              "minItems": 3,
+              "maxItems": 3
+            },
+            "clockwise": {
+              "type": "boolean",
+              "default": false
+            }
+          },
+          "required": [
+            "axes"
+          ]
+        },
+        {
+          "description": "起点、终点。axis 为轴起点与终点，turns 采用右手规则",
+          "properties": {
+            "type": {
+              "const": "helix"
+            },
+            "points": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/id"
+              },
+              "minItems": 2,
+              "maxItems": 2
+            },
+            "axis": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/id"
+              },
+              "minItems": 2,
+              "maxItems": 2
+            },
+            "turns": {
+              "type": "number",
+              "minimum": -1024,
+              "maximum": 1024,
+              "not": {
+                "exclusiveMinimum": -0.000001,
+                "exclusiveMaximum": 0.000001
+              }
+            }
+          },
+          "required": [
+            "axis",
+            "turns"
+          ]
+        }
+      ],
+      "unevaluatedProperties": false
+    },
+    "path": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "edges"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "edges": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "string",
+            "pattern": "^-?(?!-)[^\\s\\u0000-\\u001f\\u007f-][^\\s\\u0000-\\u001f\\u007f]*$"
+          },
+          "description": "有序边名，前缀 - 表示反向引用。"
+        },
+        "closed": {
+          "type": "boolean"
+        },
+        "smooth_at": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/id"
+          },
+          "minItems": 0,
+          "description": "需检查同向相切的接点 ID。"
+        }
+      }
+    }
+  }
+}

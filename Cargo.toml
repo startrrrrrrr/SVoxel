@@ -1,0 +1,17 @@
+[package]
+name = "svoxel"
+version = "1.0.0"
+edition = "2021"
+description = "SVoxel 3D curve geometry and deterministic Minecraft voxel export"
+publish = false
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+flate2 = "1"
+png = "0.18"
+
+[profile.release]
+strip = true
+lto = "thin"
+opt-level = "s"

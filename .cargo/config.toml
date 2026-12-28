@@ -1,0 +1,3 @@
+# Link the Windows C runtime into the portable executable.
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]
