@@ -1,0 +1,234 @@
+[
+  {
+    "area": 40.0,
+    "box_center": [
+      4.0,
+      2.5,
+      12.0
+    ],
+    "centroid": [
+      4.0,
+      2.5,
+      12.0
+    ],
+    "detail": {
+      "mesh_error_bound": 0.0,
+      "triangles": 2
+    },
+    "height": 5.0,
+    "max": [
+      8.0,
+      5.0,
+      12.0
+    ],
+    "min": [
+      0.0,
+      0.0,
+      12.0
+    ],
+    "object": "face:wall",
+    "plane": {
+      "d": 12.0,
+      "normal": [
+        0.0,
+        0.0,
+        1.0
+      ],
+      "orientation": "toward"
+    },
+    "span": [
+      8.0,
+      5.0,
+      0.0
+    ]
+  },
+  {
+    "box_center": [
+      4.0,
+      5.0,
+      13.5
+    ],
+    "centroid": [
+      4.0,
+      5.0,
+      13.5
+    ],
+    "endpoints": [
+      [
+        0.0,
+        5.0,
+        13.5
+      ],
+      [
+        8.0,
+        5.0,
+        13.5
+      ]
+    ],
+    "height": 0.0,
+    "length": 8.0,
+    "max": [
+      8.0,
+      5.0,
+      13.5
+    ],
+    "min": [
+      0.0,
+      5.0,
+      13.5
+    ],
+    "object": "edge:eave",
+    "rise": 0.0,
+    "span": [
+      8.0,
+      0.0,
+      0.0
+    ],
+    "tangents": [
+      [
+        1.0,
+        0.0,
+        0.0
+      ],
+      [
+        1.0,
+        0.0,
+        0.0
+      ]
+    ]
+  },
+  {
+    "a": "face:wall",
+    "angle_deg": 0.0,
+    "angle_kind": "line_plane",
+    "b": "edge:eave",
+    "centroid_delta": [
+      0.0,
+      2.5,
+      1.5
+    ],
+    "direction_sign": [
+      0,
+      1,
+      1
+    ],
+    "farthest": [
+      [
+        0.0,
+        0.0,
+        12.0
+      ],
+      [
+        8.0,
+        5.0,
+        13.5
+      ]
+    ],
+    "max_distance": 9.5524865872714,
+    "min_distance": 1.5,
+    "nearest": [
+      [
+        8.0,
+        5.0,
+        12.0
+      ],
+      [
+        8.0,
+        5.0,
+        13.5
+      ]
+    ],
+    "perpendicular_gap": 1.5,
+    "plane_a": {
+      "d": 12.0,
+      "normal": [
+        0.0,
+        0.0,
+        1.0
+      ],
+      "orientation": "toward"
+    },
+    "signed_offsets_b": [
+      1.5,
+      1.5
+    ],
+    "span_projection": {
+      "axis": "x",
+      "fraction_a": 1.0,
+      "fraction_b": 1.0,
+      "overlap": [
+        0.0,
+        8.0
+      ],
+      "overlap_length": 8.0,
+      "range_a": [
+        0.0,
+        8.0
+      ],
+      "range_b": [
+        0.0,
+        8.0
+      ]
+    },
+    "topology": "disjoint",
+    "vertical_gap": 0.0
+  },
+  {
+    "a": "face:wall",
+    "angle_deg": 90.0,
+    "angle_kind": "plane_plane",
+    "b": "face:roof",
+    "centroid_delta": [
+      0.0,
+      2.5,
+      -1.25
+    ],
+    "direction_sign": [
+      0,
+      1,
+      -1
+    ],
+    "farthest": [
+      [
+        8.0,
+        0.0,
+        12.0
+      ],
+      [
+        0.0,
+        5.0,
+        8.0
+      ]
+    ],
+    "max_distance": 10.246950765959598,
+    "min_distance": 0.0,
+    "nearest": [
+      [
+        8.0,
+        5.0,
+        12.0
+      ],
+      [
+        8.0,
+        5.0,
+        12.0
+      ]
+    ],
+    "perpendicular_gap": 0.0,
+    "plane_a": {
+      "d": 12.0,
+      "normal": [
+        0.0,
+        0.0,
+        1.0
+      ],
+      "orientation": "toward"
+    },
+    "signed_offsets_b": [
+      -4.0,
+      1.5
+    ],
+    "topology": "touching",
+    "vertical_gap": 0.0
+  }
+]

@@ -27,6 +27,10 @@
 
 Ouranix v1.8.8 的核心引擎与 Studio 采用 [AGPL-3.0-or-later](https://github.com/ChthollySeniorious1105/ouranix/blob/v1.8.8/LICENSE)。项目提供的[额外许可](https://github.com/ChthollySeniorious1105/ouranix/blob/v1.8.8/LICENSE-EXCEPTIONS.md)分别涉及用户生成内容及列明的评测工具。两项例外均未豁免引擎代码。涉及复制或改编时，应按实际涉及的材料和[许可证正文](https://spdx.org/licenses/AGPL-3.0-or-later.html)判断义务。更名、变更提交历史或致谢均不能替代对原许可的履行。
 
-此次整理未添加 SVoxel 自有部分的项目级开源许可。第三方组件的声明和对历史项目的致谢不构成对 SVoxel 全部源码的授权。
+**Source Available · Free for Non-Commercial Use**
+
+自 2026 年 12 月 30 日正式引入 [SVoxel 非商业共享许可协议 v1.0](LICENSE) 的提交起，明确随附该协议的 SVoxel 自有材料按其授权。旧标签、既有附件及第三方材料保留各自原有的授权状态。详情见[版本记录](CHANGELOG.md)。
+
+[建筑展示](docs/gallery.md)使用 SVoxel 直接输出的预览。展示记录中的方块名称用于说明设计选材。未随附委托参考图、游戏贴图或模组文件。[模型测试数据](docs/model-evaluation.md)从本项目历史实验记录整理，仅保留用于核对结论的字段，不包含本地工作路径或账户凭据。
 
 新增外部源码、样例或资源时，请同时记录来源、对应版本、涉及的文件和可适用的授权依据。若发现早期材料仍有实质沿用，请保留原始声明并重新核对其分发条件。

@@ -4,6 +4,7 @@ version = "1.2.0"
 edition = "2021"
 description = "SVoxel 3D curve geometry and deterministic Minecraft voxel export"
 authors = ["startrrrrrrr", "julianashford647-lan"]
+license-file = "LICENSE"
 publish = false
 
 [dependencies]
