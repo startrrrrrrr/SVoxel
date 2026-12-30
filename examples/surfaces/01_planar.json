@@ -1,0 +1,36 @@
+{
+  "schema": "svoxel.building.v1",
+  "target": "structure",
+  "session": "替换为本次任务号",
+  "drawing_id": "替换为本次图号",
+  "request": "制作带方窗的墙面",
+  "concept": "外圈和窗洞共面",
+  "plan": "内环保持开孔",
+  "points": {
+    "wall0": [0, 0, 0],
+    "wall1": [16, 0, 0],
+    "wall2": [16, 12, 0],
+    "wall3": [0, 12, 0],
+    "window0": [5, 4, 0],
+    "window1": [5, 9, 0],
+    "window2": [11, 9, 0],
+    "window3": [11, 4, 0]
+  },
+  "curves": [
+    {"id": "e_wall0", "type": "line", "points": ["wall0", "wall1"]},
+    {"id": "e_wall1", "type": "line", "points": ["wall1", "wall2"]},
+    {"id": "e_wall2", "type": "line", "points": ["wall2", "wall3"]},
+    {"id": "e_wall3", "type": "line", "points": ["wall3", "wall0"]},
+    {"id": "e_window0", "type": "line", "points": ["window0", "window1"]},
+    {"id": "e_window1", "type": "line", "points": ["window1", "window2"]},
+    {"id": "e_window2", "type": "line", "points": ["window2", "window3"]},
+    {"id": "e_window3", "type": "line", "points": ["window3", "window0"]}
+  ],
+  "paths": [
+    {"id": "wall", "edges": ["e_wall0", "e_wall1", "e_wall2", "e_wall3"], "closed": true, "role": "exterior"},
+    {"id": "window", "edges": ["e_window0", "e_window1", "e_window2", "e_window3"], "closed": true, "role": "opening"}
+  ],
+  "faces": [
+    {"id": "wall_face", "type": "planar", "outer": "wall", "holes": ["window"], "block": "minecraft:light_blue_concrete"}
+  ]
+}

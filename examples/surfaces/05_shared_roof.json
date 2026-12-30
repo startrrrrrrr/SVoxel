@@ -1,0 +1,35 @@
+{
+  "schema": "svoxel.building.v1",
+  "session": "替换为本次任务号",
+  "drawing_id": "替换为本次图号",
+  "request": "连续曲线构成的双片拱顶",
+  "concept": "两侧曲线经过顶部，共用一条脊线。",
+  "plan": "两片沿脊线拼接，复用原始曲线的过点区间。",
+  "target": "structure",
+  "points": {
+    "a": [0, 0, 0],
+    "b": [6, 3, 0],
+    "c": [12, 0, 0],
+    "d": [0, 0, 8],
+    "e": [6, 3, 8],
+    "f": [12, 0, 8]
+  },
+  "curves": [
+    {"id": "ab", "type": "catmull_rom", "points": ["a", "b", "c"]},
+    {"id": "de", "type": "catmull_rom", "points": ["d", "e", "f"]},
+    {"id": "left", "type": "line", "points": ["a", "d"]},
+    {"id": "right", "type": "line", "points": ["c", "f"]},
+    {"id": "shared", "type": "line", "points": ["b", "e"]}
+  ],
+  "paths": [
+    {"id": "north", "edges": ["ab"], "role": "roof"},
+    {"id": "south", "edges": ["-de"], "role": "roof"},
+    {"id": "left", "edges": ["left"], "role": "roof"},
+    {"id": "right", "edges": ["right"], "role": "roof"},
+    {"id": "shared", "edges": ["shared"], "role": "roof"}
+  ],
+  "faces": [
+    {"id": "west", "type": "coons", "v0": {"path": "north", "from": "a", "to": "b"}, "v1": {"path": "-south", "from": "d", "to": "e"}, "u0": "left", "u1": "shared", "block": "minecraft:cyan_concrete"},
+    {"id": "east", "type": "coons", "v0": {"path": "south", "from": "f", "to": "e"}, "v1": {"path": "-north", "from": "c", "to": "b"}, "u0": "-right", "u1": "-shared", "block": "minecraft:white_concrete"}
+  ]
+}

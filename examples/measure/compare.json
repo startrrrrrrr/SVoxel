@@ -1,0 +1,26 @@
+{
+  "queries": [
+    {
+      "op": "changes"
+    },
+    {
+      "op": "changes",
+      "objects": [
+        "edge:eave",
+        "face:roof"
+      ]
+    },
+    {
+      "op": "relate",
+      "a": "face:wall",
+      "b": "edge:eave",
+      "toward": [
+        0,
+        0,
+        1
+      ],
+      "axis": "x",
+      "compare": true
+    }
+  ]
+}

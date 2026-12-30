@@ -173,9 +173,6 @@ impl Sampler<'_> {
     }
 
     fn helix(&mut self, a: P, b: P, [o, h]: [P; 2], turns: f64) -> Result<(P, P), String> {
-        if !(1e-6..=1024.).contains(&turns.abs()) {
-            return Err("螺旋圈数的绝对值应在 0.000001 到 1024 之间".into());
-        }
         let rise = h - o;
         let n = rise.unit()?;
         let u = a - o;
@@ -206,12 +203,6 @@ pub fn trace(spec: &Spec, edge: &Curve, remaining: &mut usize) -> Result<Trace, 
             .ok_or_else(|| format!("未定义点 {id}"))
     };
     let p: Vec<P> = edge.points.iter().map(lookup).collect::<Result<_, _>>()?;
-    if edge.kind != Ellipse && (edge.axes.is_some() || edge.clockwise.is_some()) {
-        return Err("只有 ellipse 接受 axes 或 clockwise".into());
-    }
-    if edge.kind != Helix && (edge.axis.is_some() || edge.turns.is_some()) {
-        return Err("只有 helix 接受 axis 或 turns".into());
-    }
     let count = match edge.kind {
         Line | Ellipse | Helix => 2,
         Arc3 | CatmullRom => 3,
@@ -227,12 +218,12 @@ pub fn trace(spec: &Spec, edge: &Curve, remaining: &mut usize) -> Result<Trace, 
             }
         ));
     }
+    if p.iter().any(|q| !q.valid()) {
+        return Err("曲线坐标超出计算范围".into());
+    }
     let a = p[0];
     let b = p[p.len() - 1];
-    let closed = edge.points[0] == edge.points[p.len() - 1];
-    if (b - a).norm() < 1e-9 && !closed {
-        return Err("首尾同位置必须引用同一点 ID".into());
-    }
+    let closed = (a - b).norm() < 1e-9;
     let mut s = Sampler {
         tol: spec.tolerance,
         samples: Vec::new(),
@@ -289,4 +280,45 @@ pub fn trace(spec: &Spec, edge: &Curve, remaining: &mut usize) -> Result<Trace, 
         start_dir: start.unit()?,
         end_dir: end.unit()?,
     })
+}
+
+// 依附点和曲面共用连续采样折线的弧长参数，绝不从 DDA 格点反推。
+pub(crate) struct Polyline {
+    pub points: Vec<P>,
+    pub distances: Vec<f64>,
+}
+impl Polyline {
+    pub fn new(points: Vec<P>) -> Self {
+        let mut distances = Vec::with_capacity(points.len());
+        let mut d = 0.;
+        distances.push(d);
+        for pair in points.windows(2) {
+            d += (pair[1] - pair[0]).norm();
+            distances.push(d);
+        }
+        Self { points, distances }
+    }
+    pub fn len(&self) -> f64 {
+        *self.distances.last().unwrap()
+    }
+    pub fn at(&self, t: f64) -> P {
+        if t <= 0. {
+            return self.points[0];
+        }
+        let d = t * self.len();
+        if d >= self.len() {
+            return *self.points.last().unwrap();
+        }
+        let i = self.distances.partition_point(|&x| x <= d);
+        // 弧长归一化再乘回时，折点直接返回原始顶点以免接缝偏移一个 ULP。
+        let eps = f64::EPSILON * self.len() * 4.;
+        if d - self.distances[i - 1] <= eps {
+            return self.points[i - 1];
+        }
+        if self.distances[i] - d <= eps {
+            return self.points[i];
+        }
+        let k = (d - self.distances[i - 1]) / (self.distances[i] - self.distances[i - 1]);
+        self.points[i - 1] + (self.points[i] - self.points[i - 1]) * k
+    }
 }

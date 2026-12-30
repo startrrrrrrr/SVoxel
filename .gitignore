@@ -1,3 +1,22 @@
+# Rust build output and local Windows release packages
+/target/
+/*.exe
+/*.pdb
+/svoxel-v*-win64/
+/svoxel-v*-win64.zip*
+
+# Per-task inputs, state and generated files
+/.svoxel/
+/output/
+/run/
+/规划图.svg
+/design.json
+/plan.json
+/frame.json
+/query.json
+/review.json
+
+# Local data and tools
 __pycache__/
 *.py[cod]
 .venv/
@@ -9,6 +28,3 @@ __pycache__/
 /audit.jsonl
 .DS_Store
 Thumbs.db
-/output/
-
-/target/

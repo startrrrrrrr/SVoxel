@@ -1,0 +1,146 @@
+{
+  "schema": "svoxel.building.v1",
+  "session": "替换为本次任务号",
+  "drawing_id": "替换为本次图号",
+  "target": "structure",
+  "request": "量出墙面、水平檐面与檐线的实际关系",
+  "concept": "用同一条墙顶线定位水平檐面",
+  "plan": "墙顶标高 5 格，檐口向南挑出，原点在北侧。",
+  "parameters": {
+    "z": 13.5
+  },
+  "points": {
+    "A": [
+      0,
+      0,
+      12
+    ],
+    "B": [
+      8,
+      0,
+      12
+    ],
+    "C": [
+      8,
+      5,
+      12
+    ],
+    "D": [
+      0,
+      5,
+      12
+    ],
+    "E": [
+      0,
+      5,
+      "$z"
+    ],
+    "F": [
+      8,
+      5,
+      "$z"
+    ],
+    "G": [
+      0,
+      5,
+      8
+    ],
+    "H": [
+      8,
+      5,
+      8
+    ]
+  },
+  "curves": [
+    {
+      "id": "base",
+      "type": "line",
+      "points": [
+        "A",
+        "B"
+      ]
+    },
+    {
+      "id": "r",
+      "type": "line",
+      "points": [
+        "B",
+        "C"
+      ]
+    },
+    {
+      "id": "top",
+      "type": "line",
+      "points": [
+        "C",
+        "D"
+      ]
+    },
+    {
+      "id": "l",
+      "type": "line",
+      "points": [
+        "D",
+        "A"
+      ]
+    },
+    {
+      "id": "eave",
+      "type": "line",
+      "points": [
+        "E",
+        "F"
+      ]
+    },
+    {
+      "id": "ridge",
+      "type": "line",
+      "points": [
+        "G",
+        "H"
+      ]
+    }
+  ],
+  "paths": [
+    {
+      "id": "outline",
+      "edges": [
+        "base",
+        "r",
+        "top",
+        "l"
+      ],
+      "closed": true,
+      "role": "exterior"
+    },
+    {
+      "id": "front",
+      "edges": [
+        "eave"
+      ],
+      "role": "roof"
+    },
+    {
+      "id": "rear",
+      "edges": [
+        "ridge"
+      ],
+      "role": "roof"
+    }
+  ],
+  "faces": [
+    {
+      "id": "wall",
+      "type": "planar",
+      "outer": "outline",
+      "block": "minecraft:white_concrete"
+    },
+    {
+      "id": "roof",
+      "type": "ruled",
+      "v0": "rear",
+      "v1": "front",
+      "block": "minecraft:cyan_concrete"
+    }
+  ]
+}

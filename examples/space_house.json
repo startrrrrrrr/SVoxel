@@ -1,0 +1,1370 @@
+{
+  "schema": "svoxel.building.v1",
+  "target": "structure",
+  "session": "替换为本次任务号",
+  "drawing_id": "替换为本次图号",
+  "request": "两层临海住宅，南侧设露台。一层客餐厅开放，二层划分阅读区和睡眠区。",
+  "concept": "临海一侧宽窗，西侧直梯，东侧保留连续活动空间。",
+  "plan": "南面朝海。一层与二层相距 6 格。两层各一面中隔墙，沿中轴留门。二层梯洞保留，平屋面向南挑出两格。",
+  "points": {
+    "A0": [0,0,0],
+    "B0": [24,0,0],
+    "C0": {
+      "from": "B0",
+      "offset": [0,0,16]
+    },
+    "D0": {
+      "from": "A0",
+      "offset": [0,0,16]
+    },
+    "A1": {
+      "from": "A0",
+      "offset": [0,6,0]
+    },
+    "A2": {
+      "from": "A1",
+      "offset": [0,6,0]
+    },
+    "B1": {
+      "from": "B0",
+      "offset": [0,6,0]
+    },
+    "B2": {
+      "from": "B1",
+      "offset": [0,6,0]
+    },
+    "C1": {
+      "from": "C0",
+      "offset": [0,6,0]
+    },
+    "C2": {
+      "from": "C1",
+      "offset": [0,6,0]
+    },
+    "D1": {
+      "from": "D0",
+      "offset": [0,6,0]
+    },
+    "D2": {
+      "from": "D1",
+      "offset": [0,6,0]
+    },
+    "mn0": {"curve": "edge00","t": 0.5},
+    "ms0": {"curve": "edge02","t": 0.5},
+    "door0": {"curve": "divide0","distance": 8},
+    "north0": {"curve": "edge00","t": 0.75},
+    "north0a": {
+      "from": "north0",
+      "offset": [-3,1,0]
+    },
+    "north0b": {
+      "from": "north0",
+      "offset": [-3,5,0]
+    },
+    "north0c": {
+      "from": "north0",
+      "offset": [3,5,0]
+    },
+    "north0d": {
+      "from": "north0",
+      "offset": [3,1,0]
+    },
+    "east0": {"curve": "edge01","t": 0.5},
+    "east0a": {
+      "from": "east0",
+      "offset": [0,1,-4]
+    },
+    "east0b": {
+      "from": "east0",
+      "offset": [0,5,-4]
+    },
+    "east0c": {
+      "from": "east0",
+      "offset": [0,5,4]
+    },
+    "east0d": {
+      "from": "east0",
+      "offset": [0,1,4]
+    },
+    "southE0": {"curve": "edge02","t": 0.25},
+    "southW0": {"curve": "edge02","t": 0.75},
+    "southE0a": {
+      "from": "southE0",
+      "offset": [-4,1,0]
+    },
+    "southE0b": {
+      "from": "southE0",
+      "offset": [-4,5,0]
+    },
+    "southE0c": {
+      "from": "southE0",
+      "offset": [4,5,0]
+    },
+    "southE0d": {
+      "from": "southE0",
+      "offset": [4,1,0]
+    },
+    "southW0a": {
+      "from": "southW0",
+      "offset": [-3,0,0]
+    },
+    "southW0b": {
+      "from": "southW0",
+      "offset": [-3,5,0]
+    },
+    "southW0c": {
+      "from": "southW0",
+      "offset": [3,5,0]
+    },
+    "southW0d": {
+      "from": "southW0",
+      "offset": [3,0,0]
+    },
+    "west0": {"curve": "edge03","t": 0.25},
+    "west0a": {
+      "from": "west0",
+      "offset": [0,1,-2]
+    },
+    "west0b": {
+      "from": "west0",
+      "offset": [0,5,-2]
+    },
+    "west0c": {
+      "from": "west0",
+      "offset": [0,5,2]
+    },
+    "west0d": {
+      "from": "west0",
+      "offset": [0,1,2]
+    },
+    "CE": {
+      "from": "C0",
+      "offset": [0,0,4]
+    },
+    "DW": {
+      "from": "D0",
+      "offset": [0,0,4]
+    },
+    "eMid": {"curve": "edge01","t": 0.5},
+    "wMid": {"curve": "edge03","t": 0.5},
+    "entrance": {
+      "from": "A0",
+      "offset": [7,0,12]
+    },
+    "stairHall": {
+      "from": "A0",
+      "offset": [8,0,4]
+    },
+    "dining": {
+      "from": "B0",
+      "offset": [-5,0,4]
+    },
+    "living": {
+      "from": "C0",
+      "offset": [-5,0,-4]
+    },
+    "out": {
+      "from": "D0",
+      "offset": [6,0,2]
+    },
+    "mn1": {"curve": "edge10","t": 0.5},
+    "ms1": {"curve": "edge12","t": 0.5},
+    "door1": {"curve": "divide1","distance": 8},
+    "north1": {"curve": "edge10","t": 0.75},
+    "north1a": {
+      "from": "north1",
+      "offset": [-3,1,0]
+    },
+    "north1b": {
+      "from": "north1",
+      "offset": [-3,5,0]
+    },
+    "north1c": {
+      "from": "north1",
+      "offset": [3,5,0]
+    },
+    "north1d": {
+      "from": "north1",
+      "offset": [3,1,0]
+    },
+    "east1": {"curve": "edge11","t": 0.5},
+    "east1a": {
+      "from": "east1",
+      "offset": [0,1,-4]
+    },
+    "east1b": {
+      "from": "east1",
+      "offset": [0,5,-4]
+    },
+    "east1c": {
+      "from": "east1",
+      "offset": [0,5,4]
+    },
+    "east1d": {
+      "from": "east1",
+      "offset": [0,1,4]
+    },
+    "southE1": {"curve": "edge12","t": 0.25},
+    "southW1": {"curve": "edge12","t": 0.75},
+    "southE1a": {
+      "from": "southE1",
+      "offset": [-4,1,0]
+    },
+    "southE1b": {
+      "from": "southE1",
+      "offset": [-4,5,0]
+    },
+    "southE1c": {
+      "from": "southE1",
+      "offset": [4,5,0]
+    },
+    "southE1d": {
+      "from": "southE1",
+      "offset": [4,1,0]
+    },
+    "southW1a": {
+      "from": "southW1",
+      "offset": [-3,1,0]
+    },
+    "southW1b": {
+      "from": "southW1",
+      "offset": [-3,5,0]
+    },
+    "southW1c": {
+      "from": "southW1",
+      "offset": [3,5,0]
+    },
+    "southW1d": {
+      "from": "southW1",
+      "offset": [3,1,0]
+    },
+    "west1": {"curve": "edge13","t": 0.25},
+    "west1a": {
+      "from": "west1",
+      "offset": [0,1,-2]
+    },
+    "west1b": {
+      "from": "west1",
+      "offset": [0,5,-2]
+    },
+    "west1c": {
+      "from": "west1",
+      "offset": [0,5,2]
+    },
+    "west1d": {
+      "from": "west1",
+      "offset": [0,1,2]
+    },
+    "h0": {
+      "from": "A1",
+      "offset": [2,0,3]
+    },
+    "h1": {
+      "from": "A1",
+      "offset": [6,0,3]
+    },
+    "h2": {
+      "from": "A1",
+      "offset": [6,0,10]
+    },
+    "h3": {
+      "from": "A1",
+      "offset": [2,0,10]
+    },
+    "eUpper": {"curve": "edge11","t": 0.5},
+    "arrival": {
+      "from": "A1",
+      "offset": [8,0,8]
+    },
+    "bed": {
+      "from": "B1",
+      "offset": [-5,0,4]
+    },
+    "desk": {
+      "from": "C1",
+      "offset": [-5,0,-4]
+    },
+    "tL1": {
+      "from": "A0",
+      "offset": [2,1,8]
+    },
+    "tR1": {
+      "from": "A0",
+      "offset": [6,1,8]
+    },
+    "foottL1": {
+      "from": "tL1",
+      "offset": [0,-1,0]
+    },
+    "foottR1": {
+      "from": "tR1",
+      "offset": [0,-1,0]
+    },
+    "tL2": {
+      "from": "A0",
+      "offset": [2,2,7]
+    },
+    "tR2": {
+      "from": "A0",
+      "offset": [6,2,7]
+    },
+    "foottL2": {
+      "from": "tL2",
+      "offset": [0,-1,0]
+    },
+    "foottR2": {
+      "from": "tR2",
+      "offset": [0,-1,0]
+    },
+    "tL3": {
+      "from": "A0",
+      "offset": [2,3,6]
+    },
+    "tR3": {
+      "from": "A0",
+      "offset": [6,3,6]
+    },
+    "foottL3": {
+      "from": "tL3",
+      "offset": [0,-1,0]
+    },
+    "foottR3": {
+      "from": "tR3",
+      "offset": [0,-1,0]
+    },
+    "tL4": {
+      "from": "A0",
+      "offset": [2,4,5]
+    },
+    "tR4": {
+      "from": "A0",
+      "offset": [6,4,5]
+    },
+    "foottL4": {
+      "from": "tL4",
+      "offset": [0,-1,0]
+    },
+    "foottR4": {
+      "from": "tR4",
+      "offset": [0,-1,0]
+    },
+    "tL5": {
+      "from": "A0",
+      "offset": [2,5,4]
+    },
+    "tR5": {
+      "from": "A0",
+      "offset": [6,5,4]
+    },
+    "foottL5": {
+      "from": "tL5",
+      "offset": [0,-1,0]
+    },
+    "foottR5": {
+      "from": "tR5",
+      "offset": [0,-1,0]
+    },
+    "ra": {
+      "from": "A2",
+      "offset": [-1,0,-1]
+    },
+    "rb": {
+      "from": "B2",
+      "offset": [1,0,-1]
+    },
+    "rc": {
+      "from": "C2",
+      "offset": [1,0,2]
+    },
+    "rd": {
+      "from": "D2",
+      "offset": [-1,0,2]
+    }
+  },
+  "curves": [
+    {
+      "id": "pillarA",
+      "type": "line",
+      "points": ["A0","A2"]
+    },
+    {
+      "id": "pillarB",
+      "type": "line",
+      "points": ["B0","B2"]
+    },
+    {
+      "id": "pillarC",
+      "type": "line",
+      "points": ["C0","C2"]
+    },
+    {
+      "id": "pillarD",
+      "type": "line",
+      "points": ["D0","D2"]
+    },
+    {
+      "id": "edge00",
+      "type": "line",
+      "points": ["A0","B0"]
+    },
+    {
+      "id": "edge01",
+      "type": "line",
+      "points": ["B0","C0"]
+    },
+    {
+      "id": "edge02",
+      "type": "line",
+      "points": ["C0","D0"]
+    },
+    {
+      "id": "edge03",
+      "type": "line",
+      "points": ["D0","A0"]
+    },
+    {
+      "id": "divide0",
+      "type": "line",
+      "points": ["mn0","ms0"],
+      "plan_only": true
+    },
+    {
+      "id": "north0L",
+      "type": "line",
+      "points": ["north0a","north0b"]
+    },
+    {
+      "id": "north0H",
+      "type": "line",
+      "points": ["north0b","north0c"]
+    },
+    {
+      "id": "north0R",
+      "type": "line",
+      "points": ["north0c","north0d"]
+    },
+    {
+      "id": "north0S",
+      "type": "line",
+      "points": ["north0d","north0a"]
+    },
+    {
+      "id": "east0L",
+      "type": "line",
+      "points": ["east0a","east0b"]
+    },
+    {
+      "id": "east0H",
+      "type": "line",
+      "points": ["east0b","east0c"]
+    },
+    {
+      "id": "east0R",
+      "type": "line",
+      "points": ["east0c","east0d"]
+    },
+    {
+      "id": "east0S",
+      "type": "line",
+      "points": ["east0d","east0a"]
+    },
+    {
+      "id": "southE0L",
+      "type": "line",
+      "points": ["southE0a","southE0b"]
+    },
+    {
+      "id": "southE0H",
+      "type": "line",
+      "points": ["southE0b","southE0c"]
+    },
+    {
+      "id": "southE0R",
+      "type": "line",
+      "points": ["southE0c","southE0d"]
+    },
+    {
+      "id": "southE0S",
+      "type": "line",
+      "points": ["southE0d","southE0a"]
+    },
+    {
+      "id": "southW0L",
+      "type": "line",
+      "points": ["southW0a","southW0b"]
+    },
+    {
+      "id": "southW0H",
+      "type": "line",
+      "points": ["southW0b","southW0c"]
+    },
+    {
+      "id": "southW0R",
+      "type": "line",
+      "points": ["southW0c","southW0d"]
+    },
+    {
+      "id": "west0L",
+      "type": "line",
+      "points": ["west0a","west0b"]
+    },
+    {
+      "id": "west0H",
+      "type": "line",
+      "points": ["west0b","west0c"]
+    },
+    {
+      "id": "west0R",
+      "type": "line",
+      "points": ["west0c","west0d"]
+    },
+    {
+      "id": "west0S",
+      "type": "line",
+      "points": ["west0d","west0a"]
+    },
+    {
+      "id": "Edeck",
+      "type": "line",
+      "points": ["C0","CE"]
+    },
+    {
+      "id": "Sdeck",
+      "type": "line",
+      "points": ["CE","DW"]
+    },
+    {
+      "id": "Wdeck",
+      "type": "line",
+      "points": ["DW","D0"]
+    },
+    {
+      "id": "zoneE",
+      "type": "line",
+      "points": ["door0","eMid"],
+      "plan_only": true
+    },
+    {
+      "id": "zoneW",
+      "type": "line",
+      "points": ["wMid","door0"],
+      "plan_only": true
+    },
+    {
+      "id": "edge10",
+      "type": "line",
+      "points": ["A1","B1"]
+    },
+    {
+      "id": "edge11",
+      "type": "line",
+      "points": ["B1","C1"]
+    },
+    {
+      "id": "edge12",
+      "type": "line",
+      "points": ["C1","D1"]
+    },
+    {
+      "id": "edge13",
+      "type": "line",
+      "points": ["D1","A1"]
+    },
+    {
+      "id": "divide1",
+      "type": "line",
+      "points": ["mn1","ms1"],
+      "plan_only": true
+    },
+    {
+      "id": "north1L",
+      "type": "line",
+      "points": ["north1a","north1b"]
+    },
+    {
+      "id": "north1H",
+      "type": "line",
+      "points": ["north1b","north1c"]
+    },
+    {
+      "id": "north1R",
+      "type": "line",
+      "points": ["north1c","north1d"]
+    },
+    {
+      "id": "north1S",
+      "type": "line",
+      "points": ["north1d","north1a"]
+    },
+    {
+      "id": "east1L",
+      "type": "line",
+      "points": ["east1a","east1b"]
+    },
+    {
+      "id": "east1H",
+      "type": "line",
+      "points": ["east1b","east1c"]
+    },
+    {
+      "id": "east1R",
+      "type": "line",
+      "points": ["east1c","east1d"]
+    },
+    {
+      "id": "east1S",
+      "type": "line",
+      "points": ["east1d","east1a"]
+    },
+    {
+      "id": "southE1L",
+      "type": "line",
+      "points": ["southE1a","southE1b"]
+    },
+    {
+      "id": "southE1H",
+      "type": "line",
+      "points": ["southE1b","southE1c"]
+    },
+    {
+      "id": "southE1R",
+      "type": "line",
+      "points": ["southE1c","southE1d"]
+    },
+    {
+      "id": "southE1S",
+      "type": "line",
+      "points": ["southE1d","southE1a"]
+    },
+    {
+      "id": "southW1L",
+      "type": "line",
+      "points": ["southW1a","southW1b"]
+    },
+    {
+      "id": "southW1H",
+      "type": "line",
+      "points": ["southW1b","southW1c"]
+    },
+    {
+      "id": "southW1R",
+      "type": "line",
+      "points": ["southW1c","southW1d"]
+    },
+    {
+      "id": "southW1S",
+      "type": "line",
+      "points": ["southW1d","southW1a"]
+    },
+    {
+      "id": "west1L",
+      "type": "line",
+      "points": ["west1a","west1b"]
+    },
+    {
+      "id": "west1H",
+      "type": "line",
+      "points": ["west1b","west1c"]
+    },
+    {
+      "id": "west1R",
+      "type": "line",
+      "points": ["west1c","west1d"]
+    },
+    {
+      "id": "west1S",
+      "type": "line",
+      "points": ["west1d","west1a"]
+    },
+    {
+      "id": "hole0",
+      "type": "line",
+      "points": ["h0","h1"]
+    },
+    {
+      "id": "hole1",
+      "type": "line",
+      "points": ["h1","h2"]
+    },
+    {
+      "id": "hole2",
+      "type": "line",
+      "points": ["h2","h3"]
+    },
+    {
+      "id": "hole3",
+      "type": "line",
+      "points": ["h3","h0"]
+    },
+    {
+      "id": "work",
+      "type": "line",
+      "points": ["door1","eUpper"],
+      "plan_only": true
+    },
+    {
+      "id": "step1",
+      "type": "line",
+      "points": ["tL1","tR1"]
+    },
+    {
+      "id": "riserL1",
+      "type": "line",
+      "points": ["foottL1","tL1"]
+    },
+    {
+      "id": "riserR1",
+      "type": "line",
+      "points": ["foottR1","tR1"]
+    },
+    {
+      "id": "step2",
+      "type": "line",
+      "points": ["tL2","tR2"]
+    },
+    {
+      "id": "riserL2",
+      "type": "line",
+      "points": ["foottL2","tL2"]
+    },
+    {
+      "id": "riserR2",
+      "type": "line",
+      "points": ["foottR2","tR2"]
+    },
+    {
+      "id": "step3",
+      "type": "line",
+      "points": ["tL3","tR3"]
+    },
+    {
+      "id": "riserL3",
+      "type": "line",
+      "points": ["foottL3","tL3"]
+    },
+    {
+      "id": "riserR3",
+      "type": "line",
+      "points": ["foottR3","tR3"]
+    },
+    {
+      "id": "step4",
+      "type": "line",
+      "points": ["tL4","tR4"]
+    },
+    {
+      "id": "riserL4",
+      "type": "line",
+      "points": ["foottL4","tL4"]
+    },
+    {
+      "id": "riserR4",
+      "type": "line",
+      "points": ["foottR4","tR4"]
+    },
+    {
+      "id": "step5",
+      "type": "line",
+      "points": ["tL5","tR5"]
+    },
+    {
+      "id": "riserL5",
+      "type": "line",
+      "points": ["foottL5","tL5"]
+    },
+    {
+      "id": "riserR5",
+      "type": "line",
+      "points": ["foottR5","tR5"]
+    },
+    {
+      "id": "beam0",
+      "type": "line",
+      "points": ["A2","B2"]
+    },
+    {
+      "id": "beam1",
+      "type": "line",
+      "points": ["B2","C2"]
+    },
+    {
+      "id": "beam2",
+      "type": "line",
+      "points": ["C2","D2"]
+    },
+    {
+      "id": "beam3",
+      "type": "line",
+      "points": ["D2","A2"]
+    },
+    {
+      "id": "roof0",
+      "type": "line",
+      "points": ["ra","rb"]
+    },
+    {
+      "id": "roof1",
+      "type": "line",
+      "points": ["rb","rc"]
+    },
+    {
+      "id": "roof2",
+      "type": "line",
+      "points": ["rc","rd"]
+    },
+    {
+      "id": "roof3",
+      "type": "line",
+      "points": ["rd","ra"]
+    }
+  ],
+  "paths": [
+    {
+      "id": "pillarA",
+      "role": "column",
+      "edges": ["pillarA"]
+    },
+    {
+      "id": "pillarB",
+      "role": "column",
+      "edges": ["pillarB"]
+    },
+    {
+      "id": "pillarC",
+      "role": "column",
+      "edges": ["pillarC"]
+    },
+    {
+      "id": "pillarD",
+      "role": "column",
+      "edges": ["pillarD"]
+    },
+    {
+      "id": "edge00",
+      "role": "floor",
+      "edges": ["edge00"]
+    },
+    {
+      "id": "edge01",
+      "role": "floor",
+      "edges": ["edge01"]
+    },
+    {
+      "id": "edge02",
+      "role": "floor",
+      "edges": ["edge02"]
+    },
+    {
+      "id": "edge03",
+      "role": "floor",
+      "edges": ["edge03"]
+    },
+    {
+      "id": "north0L",
+      "role": "opening",
+      "edges": ["north0L"]
+    },
+    {
+      "id": "north0H",
+      "role": "opening",
+      "edges": ["north0H"]
+    },
+    {
+      "id": "north0R",
+      "role": "opening",
+      "edges": ["north0R"]
+    },
+    {
+      "id": "north0S",
+      "role": "opening",
+      "edges": ["north0S"]
+    },
+    {
+      "id": "east0L",
+      "role": "opening",
+      "edges": ["east0L"]
+    },
+    {
+      "id": "east0H",
+      "role": "opening",
+      "edges": ["east0H"]
+    },
+    {
+      "id": "east0R",
+      "role": "opening",
+      "edges": ["east0R"]
+    },
+    {
+      "id": "east0S",
+      "role": "opening",
+      "edges": ["east0S"]
+    },
+    {
+      "id": "southE0L",
+      "role": "opening",
+      "edges": ["southE0L"]
+    },
+    {
+      "id": "southE0H",
+      "role": "opening",
+      "edges": ["southE0H"]
+    },
+    {
+      "id": "southE0R",
+      "role": "opening",
+      "edges": ["southE0R"]
+    },
+    {
+      "id": "southE0S",
+      "role": "opening",
+      "edges": ["southE0S"]
+    },
+    {
+      "id": "southW0L",
+      "role": "opening",
+      "edges": ["southW0L"]
+    },
+    {
+      "id": "southW0H",
+      "role": "opening",
+      "edges": ["southW0H"]
+    },
+    {
+      "id": "southW0R",
+      "role": "opening",
+      "edges": ["southW0R"]
+    },
+    {
+      "id": "west0L",
+      "role": "opening",
+      "edges": ["west0L"]
+    },
+    {
+      "id": "west0H",
+      "role": "opening",
+      "edges": ["west0H"]
+    },
+    {
+      "id": "west0R",
+      "role": "opening",
+      "edges": ["west0R"]
+    },
+    {
+      "id": "west0S",
+      "role": "opening",
+      "edges": ["west0S"]
+    },
+    {
+      "id": "Edeck",
+      "role": "floor",
+      "edges": ["Edeck"]
+    },
+    {
+      "id": "Sdeck",
+      "role": "floor",
+      "edges": ["Sdeck"]
+    },
+    {
+      "id": "Wdeck",
+      "role": "floor",
+      "edges": ["Wdeck"]
+    },
+    {
+      "id": "edge10",
+      "role": "floor",
+      "edges": ["edge10"]
+    },
+    {
+      "id": "edge11",
+      "role": "floor",
+      "edges": ["edge11"]
+    },
+    {
+      "id": "edge12",
+      "role": "floor",
+      "edges": ["edge12"]
+    },
+    {
+      "id": "edge13",
+      "role": "floor",
+      "edges": ["edge13"]
+    },
+    {
+      "id": "north1L",
+      "role": "opening",
+      "edges": ["north1L"]
+    },
+    {
+      "id": "north1H",
+      "role": "opening",
+      "edges": ["north1H"]
+    },
+    {
+      "id": "north1R",
+      "role": "opening",
+      "edges": ["north1R"]
+    },
+    {
+      "id": "north1S",
+      "role": "opening",
+      "edges": ["north1S"]
+    },
+    {
+      "id": "east1L",
+      "role": "opening",
+      "edges": ["east1L"]
+    },
+    {
+      "id": "east1H",
+      "role": "opening",
+      "edges": ["east1H"]
+    },
+    {
+      "id": "east1R",
+      "role": "opening",
+      "edges": ["east1R"]
+    },
+    {
+      "id": "east1S",
+      "role": "opening",
+      "edges": ["east1S"]
+    },
+    {
+      "id": "southE1L",
+      "role": "opening",
+      "edges": ["southE1L"]
+    },
+    {
+      "id": "southE1H",
+      "role": "opening",
+      "edges": ["southE1H"]
+    },
+    {
+      "id": "southE1R",
+      "role": "opening",
+      "edges": ["southE1R"]
+    },
+    {
+      "id": "southE1S",
+      "role": "opening",
+      "edges": ["southE1S"]
+    },
+    {
+      "id": "southW1L",
+      "role": "opening",
+      "edges": ["southW1L"]
+    },
+    {
+      "id": "southW1H",
+      "role": "opening",
+      "edges": ["southW1H"]
+    },
+    {
+      "id": "southW1R",
+      "role": "opening",
+      "edges": ["southW1R"]
+    },
+    {
+      "id": "southW1S",
+      "role": "opening",
+      "edges": ["southW1S"]
+    },
+    {
+      "id": "west1L",
+      "role": "opening",
+      "edges": ["west1L"]
+    },
+    {
+      "id": "west1H",
+      "role": "opening",
+      "edges": ["west1H"]
+    },
+    {
+      "id": "west1R",
+      "role": "opening",
+      "edges": ["west1R"]
+    },
+    {
+      "id": "west1S",
+      "role": "opening",
+      "edges": ["west1S"]
+    },
+    {
+      "id": "hole0",
+      "role": "stair",
+      "edges": ["hole0"]
+    },
+    {
+      "id": "hole1",
+      "role": "stair",
+      "edges": ["hole1"]
+    },
+    {
+      "id": "hole2",
+      "role": "stair",
+      "edges": ["hole2"]
+    },
+    {
+      "id": "hole3",
+      "role": "stair",
+      "edges": ["hole3"]
+    },
+    {
+      "id": "step1",
+      "role": "stair",
+      "edges": ["step1"]
+    },
+    {
+      "id": "riserL1",
+      "role": "stair",
+      "edges": ["riserL1"]
+    },
+    {
+      "id": "riserR1",
+      "role": "stair",
+      "edges": ["riserR1"]
+    },
+    {
+      "id": "step2",
+      "role": "stair",
+      "edges": ["step2"]
+    },
+    {
+      "id": "riserL2",
+      "role": "stair",
+      "edges": ["riserL2"]
+    },
+    {
+      "id": "riserR2",
+      "role": "stair",
+      "edges": ["riserR2"]
+    },
+    {
+      "id": "step3",
+      "role": "stair",
+      "edges": ["step3"]
+    },
+    {
+      "id": "riserL3",
+      "role": "stair",
+      "edges": ["riserL3"]
+    },
+    {
+      "id": "riserR3",
+      "role": "stair",
+      "edges": ["riserR3"]
+    },
+    {
+      "id": "step4",
+      "role": "stair",
+      "edges": ["step4"]
+    },
+    {
+      "id": "riserL4",
+      "role": "stair",
+      "edges": ["riserL4"]
+    },
+    {
+      "id": "riserR4",
+      "role": "stair",
+      "edges": ["riserR4"]
+    },
+    {
+      "id": "step5",
+      "role": "stair",
+      "edges": ["step5"]
+    },
+    {
+      "id": "riserL5",
+      "role": "stair",
+      "edges": ["riserL5"]
+    },
+    {
+      "id": "riserR5",
+      "role": "stair",
+      "edges": ["riserR5"]
+    },
+    {
+      "id": "beam0",
+      "role": "beam",
+      "edges": ["beam0"]
+    },
+    {
+      "id": "beam1",
+      "role": "beam",
+      "edges": ["beam1"]
+    },
+    {
+      "id": "beam2",
+      "role": "beam",
+      "edges": ["beam2"]
+    },
+    {
+      "id": "beam3",
+      "role": "beam",
+      "edges": ["beam3"]
+    },
+    {
+      "id": "roof0",
+      "role": "roof",
+      "edges": ["roof0"]
+    },
+    {
+      "id": "roof1",
+      "role": "roof",
+      "edges": ["roof1"]
+    },
+    {
+      "id": "roof2",
+      "role": "roof",
+      "edges": ["roof2"]
+    },
+    {
+      "id": "roof3",
+      "role": "roof",
+      "edges": ["roof3"]
+    }
+  ],
+  "floors": [
+    {
+      "id": "一层",
+      "height": 6,
+      "outline": ["edge00","edge01","Edeck","Sdeck","Wdeck","edge03"],
+      "boundaries": [
+        {
+          "id": "北",
+          "edges": ["edge00"],
+          "construction": "exterior",
+          "openings": [
+            {"at": "north0","width": 5,"height": 3,"sill": 1}
+          ]
+        },
+        {
+          "id": "东",
+          "edges": ["edge01"],
+          "construction": "exterior",
+          "openings": [
+            {"at": "east0","width": 7,"height": 3,"sill": 1}
+          ]
+        },
+        {
+          "id": "南",
+          "edges": ["edge02"],
+          "construction": "exterior",
+          "openings": [
+            {"at": "southE0","width": 7,"height": 3,"sill": 1},
+            {"at": "southW0","width": 5,"height": 4,"sill": 0}
+          ]
+        },
+        {
+          "id": "西",
+          "edges": ["edge03"],
+          "construction": "exterior",
+          "openings": [
+            {"at": "west0","width": 3,"height": 3,"sill": 1}
+          ]
+        },
+        {
+          "id": "中墙",
+          "edges": ["divide0"],
+          "construction": "partition",
+          "openings": [
+            {"at": "door0","width": 3,"height": 4,"sill": 0}
+          ]
+        },
+        {
+          "id": "外缘",
+          "edges": ["Edeck","Sdeck","Wdeck"],
+          "construction": "existing",
+          "openings": []
+        },
+        {
+          "id": "客餐分界",
+          "edges": ["zoneE"],
+          "construction": "virtual",
+          "openings": []
+        },
+        {
+          "id": "楼梯厅开口",
+          "edges": ["zoneW"],
+          "construction": "open",
+          "openings": []
+        }
+      ],
+      "spaces": [
+        {"id": "entry","function": "入口厅","room": "交通","seed": "entrance"},
+        {"id": "stair","function": "楼梯厅","room": "交通","seed": "stairHall"},
+        {"id": "dine","function": "餐厅","room": "客餐厅","seed": "dining"},
+        {"id": "live","function": "临海客厅","room": "客餐厅","seed": "living"},
+        {"id": "deck","function": "观海露台","room": "室外","seed": "out"}
+      ]
+    },
+    {
+      "id": "二层",
+      "height": 6,
+      "outline": ["edge10","edge11","edge12","edge13"],
+      "voids": [
+        ["hole0","hole1","hole2","hole3"]
+      ],
+      "boundaries": [
+        {
+          "id": "北",
+          "edges": ["edge10"],
+          "construction": "exterior",
+          "openings": [
+            {"at": "north1","width": 5,"height": 3,"sill": 1}
+          ]
+        },
+        {
+          "id": "东",
+          "edges": ["edge11"],
+          "construction": "exterior",
+          "openings": [
+            {"at": "east1","width": 7,"height": 3,"sill": 1}
+          ]
+        },
+        {
+          "id": "南",
+          "edges": ["edge12"],
+          "construction": "exterior",
+          "openings": [
+            {"at": "southE1","width": 7,"height": 3,"sill": 1},
+            {"at": "southW1","width": 5,"height": 3,"sill": 1}
+          ]
+        },
+        {
+          "id": "西",
+          "edges": ["edge13"],
+          "construction": "exterior",
+          "openings": [
+            {"at": "west1","width": 3,"height": 3,"sill": 1}
+          ]
+        },
+        {
+          "id": "中墙",
+          "edges": ["divide1"],
+          "construction": "partition",
+          "openings": [
+            {"at": "door1","width": 3,"height": 4,"sill": 0}
+          ]
+        },
+        {
+          "id": "卧室与书桌",
+          "edges": ["work"],
+          "construction": "virtual",
+          "openings": []
+        }
+      ],
+      "spaces": [
+        {"id": "landing","function": "楼梯过厅","room": "交通","seed": "arrival"},
+        {"id": "sleep","function": "睡眠区","room": "卧室","seed": "bed"},
+        {"id": "study","function": "阅读区","room": "卧室","seed": "desk"}
+      ]
+    },
+    {
+      "id": "平屋面",
+      "height": 0,
+      "outline": ["roof0","roof1","roof2","roof3"]
+    }
+  ]
+}

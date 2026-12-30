@@ -1,5 +1,5 @@
 //! Orthographic block preview. Only the exported block map is rendered.
-use crate::{export::MATERIALS, Model, Result};
+use crate::{Model, Result};
 type Vec2 = [f64; 2];
 fn plus(a: Vec2, b: Vec2) -> Vec2 {
     [a[0] + b[0], a[1] + b[1]]
@@ -66,7 +66,7 @@ impl Canvas {
     }
 }
 impl Model {
-    pub fn preview(&self) -> Result<Vec<u8>> {
+    pub(crate) fn preview(&self) -> Result<Vec<u8>> {
         let [w, h, d] = self.size.map(|n| n as f64);
         let span = 0.92 * w + 0.39 * d;
         let rise = 0.23 * w + 0.81 * h + 0.55 * d;
@@ -82,7 +82,7 @@ impl Model {
         };
         let mut order: Vec<_> = self.blocks.iter().collect();
         order.sort_by_key(|(c, _)| c[0] + c[1] + c[2]);
-        for (&cell, &material) in order {
+        for (&cell, &role) in order {
             let mut o = origin;
             for k in 0..3 {
                 o = plus(o, mul(axes[k], (cell[k] - self.min[k]) as f64))
@@ -93,9 +93,7 @@ impl Model {
                 if self.blocks.contains_key(&adjacent) {
                     continue;
                 }
-                let color = MATERIALS[material]
-                    .1
-                    .map(|v| (v as f64 * [0.65, 1.10, 0.88][k]) as u8);
+                let color = role.1.map(|v| (v as f64 * [0.65, 1.10, 0.88][k]) as u8);
                 canvas.face(
                     plus(o, axes[k]),
                     axes[(k + 1) % 3],

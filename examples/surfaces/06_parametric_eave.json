@@ -1,0 +1,170 @@
+{
+  "schema": "svoxel.building.v1",
+  "session": "替换为本次任务号",
+  "drawing_id": "替换为本次图号",
+  "request": "用一条参数化檐线生成两跨连续飞檐试件",
+  "concept": "起翘处同向相切，镜像出右半檐，两跨共用中檩。",
+  "plan": "沿局部 Z 轴排列三条相同曲线，第二片反向复用中檩，不生成墙和底面。",
+  "target": "structure",
+  "parameters": {
+    "half": 6,
+    "handle": 4,
+    "lift": 3,
+    "ratio": 1,
+    "depth": 6
+  },
+  "frames": {
+    "bay": {
+      "origin": "O",
+      "x": [
+        1,
+        0,
+        0
+      ],
+      "y": [
+        0,
+        1,
+        0
+      ]
+    }
+  },
+  "points": {
+    "O": [
+      -6,
+      0,
+      -6
+    ],
+    "A": {
+      "frame": "bay",
+      "local": [
+        0,
+        "$lift",
+        2
+      ]
+    },
+    "C1": {
+      "from": "O",
+      "offset": [
+        0.8,
+        0.45,
+        1.6
+      ]
+    },
+    "C2": {
+      "frame": "bay",
+      "local": [
+        "$handle",
+        0,
+        0
+      ]
+    },
+    "J": {
+      "frame": "bay",
+      "local": [
+        "$half",
+        0,
+        0
+      ]
+    },
+    "C3": {
+      "tangent": [
+        "J",
+        "C2"
+      ],
+      "ratio": "$ratio"
+    },
+    "C4": {
+      "source": "C1",
+      "transform": {
+        "mirror": {
+          "origin": "J",
+          "normal": [
+            1,
+            0,
+            0
+          ]
+        }
+      }
+    },
+    "B": {
+      "source": "A",
+      "transform": {
+        "mirror": {
+          "origin": "J",
+          "normal": [
+            1,
+            0,
+            0
+          ]
+        }
+      }
+    }
+  },
+  "curves": [
+    {
+      "id": "e1",
+      "type": "bezier3",
+      "points": [
+        "A",
+        "C1",
+        "C2",
+        "J"
+      ]
+    },
+    {
+      "id": "e2",
+      "type": "bezier3",
+      "points": [
+        "J",
+        "C3",
+        "C4",
+        "B"
+      ]
+    }
+  ],
+  "paths": [
+    {
+      "id": "eave",
+      "edges": [
+        "e1",
+        "e2"
+      ],
+      "role": "roof",
+      "smooth_at": [
+        "J"
+      ]
+    }
+  ],
+  "instances": [
+    {
+      "id": "row",
+      "paths": [
+        "eave"
+      ],
+      "transform": {
+        "translate": [
+          0,
+          0,
+          "$depth"
+        ]
+      },
+      "count": 2
+    }
+  ],
+  "faces": [
+    {
+      "id": "north",
+      "type": "ruled",
+      "v0": "eave",
+      "v1": "row.1.eave",
+      "block": "minecraft:cyan_concrete"
+    },
+    {
+      "id": "south",
+      "type": "ruled",
+      "v0": "-row.2.eave",
+      "v1": "-row.1.eave",
+      "block": "minecraft:light_blue_concrete"
+    }
+  ]
+}

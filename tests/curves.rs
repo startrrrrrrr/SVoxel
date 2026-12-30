@@ -7,7 +7,12 @@ fn compile(v: Value) -> Result<Model, String> {
     build(&parse(&v.to_string())?)
 }
 fn single(points: Value, curve: Value) -> Result<Model, String> {
-    compile(json!({"points":points,"curves":[curve]}))
+    compile(json!({
+        "schema":"svoxel.frame.v1",
+        "points":points,
+        "curves":[curve],
+        "paths":[{"id":"test","role":"roof","edges":["e1"]}]
+    }))
 }
 
 #[test]
@@ -15,13 +20,12 @@ fn all_six_kinds_share_one_deterministic_lattice() {
     let a = build(&parse(GALLERY).unwrap()).unwrap();
     let b = build(&parse(GALLERY).unwrap()).unwrap();
     assert_eq!(a.size, [71, 15, 37]);
-    assert_eq!(a.block_count, 356);
+    assert_eq!(a.block_count, 467);
     assert_eq!(a.shared_edges, 1);
-    assert_eq!(a.paths.len(), 7);
-    assert_eq!(a.paths.iter().filter(|p| p.closed).count(), 3);
-    assert_eq!(a.edges.len(), 15);
-    assert_eq!(a.mixed_material_visits, 0);
-    assert_eq!(a.schematic().unwrap(), b.schematic().unwrap());
+    assert_eq!(a.paths.len(), 10);
+    assert_eq!(a.paths.iter().filter(|p| p.closed == Some(true)).count(), 3);
+    assert_eq!(a.edges.len(), 21);
+    assert_eq!(a.mixed_material_visits, 13); // 基线与样例相接
     assert_eq!(
         serde_json::to_vec(&a).unwrap(),
         serde_json::to_vec(&b).unwrap()
@@ -59,22 +63,18 @@ fn eave_matches_the_seven_point_example() {
     assert_eq!(a.edges[0].end_dir, a.edges[1].start_dir);
     let mut simple: Value = serde_json::from_str(EAVE).unwrap();
     simple.as_object_mut().unwrap().remove("paths");
-    simple.as_object_mut().unwrap().remove("schema");
-    assert_eq!(
-        compile(simple).unwrap().schematic().unwrap(),
-        a.schematic().unwrap()
-    );
+    assert_eq!(compile(simple).unwrap().block_count, 23);
 }
 
 #[test]
-fn smoothness_is_explicit_and_checked_before_rounding() {
+fn smoothness_only_records_the_intended_joints() {
     let mut s = parse(EAVE).unwrap();
     s.points.insert("C3".into(), Point3D(8., 0.01, 0.));
-    assert!(build(&s).unwrap_err().contains("切向"));
+    assert_eq!(build(&s).unwrap().block_count, 23);
     s.paths[0].smooth_at.clear();
     assert_eq!(build(&s).unwrap().block_count, 23);
     s.paths[0].smooth_at = vec!["K".to_string()];
-    assert!(build(&s).unwrap_err().contains("不是分段接点"));
+    assert_eq!(build(&s).unwrap().paths[0].smooth_at, ["K"]);
 }
 
 #[test]
@@ -90,13 +90,13 @@ fn reverse_path_preserves_tangent_direction() {
 fn endpoint_identity_and_closure_are_not_inferred_from_voxel_contact() {
     let mut s = parse(EAVE).unwrap();
     s.paths[0].closed = Some(true);
-    assert!(build(&s).unwrap_err().contains("闭合"));
+    assert_eq!(build(&s).unwrap().paths[0].closed, Some(true));
     s.paths[0].closed = Some(false);
     s.points.insert("K".into(), s.points["J"]);
     s.curves[1].points[0] = "K".to_string();
-    assert!(build(&s).unwrap_err().contains("未共用"));
+    assert_eq!(build(&s).unwrap().edges[1].start, "K");
     s.paths[0].edges[1] = "unknown".to_string();
-    assert!(build(&s).unwrap_err().contains("未知边"));
+    assert_eq!(build(&s).unwrap().edges[1].references, 0);
 }
 
 #[test]
@@ -166,7 +166,9 @@ fn cyclic_catmull_has_a_smooth_seam() {
     s["curves"][12]["points"] = json!(["S0", "S1", "S3", "S2", "S0"]);
     s["paths"][4]["smooth_at"] = json!(["S0"]);
     let m = compile(s).unwrap();
-    assert!(m.paths[4].closed);
+    // 设计没有声明 closed，实际曲线仍首尾重合。
+    assert_eq!(m.paths[4].closed, None);
+    assert_eq!(m.edges[12].cells.first(), m.edges[12].cells.last());
     assert_eq!(m.edges[12].start_dir, m.edges[12].end_dir);
 }
 
@@ -206,19 +208,57 @@ fn deterministic_diagonal_bridges_negative_half_grid_and_translation() {
 }
 
 #[test]
-fn duplicate_ids_unexpected_fields_and_unused_options_fail() {
-    assert!(parse(r#"{"points":{"A":[0,0,0],"A":[1,1,1]},"curves":[]}"#).is_err());
+fn mirrored_slopes_share_the_same_bridges_in_both_directions() {
+    fn line(a: [i32; 3], b: [i32; 3]) -> Vec<[i32; 3]> {
+        single(
+            json!({"A":a,"B":b}),
+            json!({"type":"line","points":["A","B"]}),
+        )
+        .unwrap()
+        .edges
+        .remove(0)
+        .cells
+    }
+    // 门厅两坡、三轴同时交界的斜天沟、非 45 度的坡线、平移和换向。
+    for (dx, dy, dz) in [(7, 7, 0), (5, 5, -5), (9, 3, 5), (3, 9, 0), (6, 4, 2)] {
+        for axis in [0, 2] {
+            for origin in [[0, 14, 26], [12, -3, -17]] {
+                let mut foot = [origin[0] - dx, origin[1] - dy, origin[2] + dz];
+                if axis == 2 {
+                    foot = [origin[0] + dz, origin[1] - dy, origin[2] - dx];
+                }
+                let flip = |mut p: [i32; 3]| {
+                    p[axis] = 2 * origin[axis] - p[axis];
+                    p
+                };
+                let left = line(foot, origin);
+                let right = line(origin, flip(foot));
+                assert!(left.iter().copied().map(flip).eq(right.into_iter().rev()));
+                assert!(left
+                    .iter()
+                    .copied()
+                    .eq(line(origin, foot).into_iter().rev()));
+                assert_eq!(left.len(), (dx + dy + dz.abs() + 1) as usize);
+            }
+        }
+    }
+}
+
+#[test]
+fn optional_path_metadata_does_not_change_geometry() {
     let mut s = parse(EAVE).unwrap();
     s.curves[1].id = Some("e1".into());
-    assert!(build(&s).unwrap_err().contains("重复边"));
+    assert_eq!(build(&s).unwrap().block_count, 23);
     let p = json!({"A":[0,0,0],"B":[1,0,0]});
+    assert!(single(p.clone(), json!({"type":"line","points":["A","A2"]})).is_err());
     for e in [
-        json!({"type":"line","points":["A","A2"]}),
-        json!({"type":"line","points":["A","B"],"typo":1}),
+        json!({"type":"line","points":["A","B"],"extra":1}),
         json!({"type":"line","points":["A","B"],"turns":1}),
-        json!({"type":"line","points":["A","B"],"block":"minecraft:iron_chain[axis=y]"}),
+        json!({"type":"line","points":["A","B"],"block":"minecraft:stone"}),
     ] {
-        assert!(single(p.clone(), e).is_err())
+        let m = single(p.clone(), e).unwrap();
+        assert_eq!(m.block_count, 2);
+        assert_eq!(m.edges[0].block, "minecraft:red_concrete");
     }
 }
 
@@ -231,4 +271,17 @@ fn bounds_are_checked_before_allocating_a_schematic() {
     assert!(single(json!({"A":[0,0,0],"B":[30000000,0,0]}), e)
         .unwrap_err()
         .contains("步数"));
+}
+
+#[test]
+fn tiny_or_long_sweeps_use_the_sampling_budget() {
+    for n in [0.0000001_f64, 1025.0] {
+        let (z, x) = (n * std::f64::consts::TAU).sin_cos();
+        let m = single(
+            json!({"O":[0,0,0],"H":[0,7,0],"A":[1,0,0],"B":[x,7,-z]}),
+            json!({"type":"helix","points":["A","B"],"axis":["O","H"],"turns":n}),
+        )
+        .unwrap();
+        assert_eq!(m.edges[0].cells.last(), Some(&[1, 7, 0]));
+    }
 }

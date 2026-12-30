@@ -1,0 +1,38 @@
+{
+  "queries": [
+    {
+      "op": "describe",
+      "object": "face:wall",
+      "toward": [
+        0,
+        0,
+        1
+      ]
+    },
+    {
+      "op": "describe",
+      "object": "edge:eave"
+    },
+    {
+      "op": "relate",
+      "a": "face:wall",
+      "b": "edge:eave",
+      "toward": [
+        0,
+        0,
+        1
+      ],
+      "axis": "x"
+    },
+    {
+      "op": "relate",
+      "a": "face:wall",
+      "b": "face:roof",
+      "toward": [
+        0,
+        0,
+        1
+      ]
+    }
+  ]
+}

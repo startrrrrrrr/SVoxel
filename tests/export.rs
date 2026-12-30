@@ -1,4 +1,6 @@
 //! Read back the bytes rather than assuming the audit mirrors the file.
+mod common;
+use common::Job;
 use flate2::read::GzDecoder;
 use std::collections::BTreeMap;
 use std::io::Read;
@@ -23,8 +25,97 @@ fn tag(s: &mut &[u8], kind: u8, key: &str) {
     assert_eq!(name(s), key);
 }
 
-fn verify(m: &Model) {
-    let bytes = m.schematic().unwrap();
+fn verify(m: &Model, input: &str) {
+    let j = Job::new();
+    j.start();
+    j.preview(input);
+    assert!(j.submit());
+    let bytes = std::fs::read(j.0.join("output/SVoxel_frame.schem")).unwrap();
+    let seen = read_blocks(bytes, m.size, m.min);
+    let mut expected = BTreeMap::new();
+    for edge in &m.edges {
+        for &cell in &edge.cells {
+            expected.entry(cell).or_insert_with(|| edge.block.clone());
+        }
+    }
+    assert_eq!(seen.len(), m.block_count);
+    assert_eq!(seen, expected);
+}
+
+#[test]
+fn roundtrip_every_sample_including_negative_coordinates() {
+    for input in [
+        include_str!("../examples/house.json"),
+        include_str!("../examples/curves.json"),
+        include_str!("../examples/profiles.json"),
+        include_str!("../examples/eave_17.json"),
+    ] {
+        let m = build(&parse(input).unwrap()).unwrap();
+        verify(&m, input);
+    }
+}
+
+#[test]
+fn different_materials_cannot_overwrite_the_first_shared_joint() {
+    let input = r#"{
+      "schema":"svoxel.frame.v1",
+      "points":{"A":[0,0,0],"B":[0,5,0],"C":[4,5,0]},
+      "curves":[{"type":"line","points":["A","B"]},{"type":"line","points":["B","C"]}],
+      "paths":[{"id":"post","role":"column","edges":["e1"]},
+               {"id":"tie","role":"beam","edges":["e2"]}]
+    }"#;
+    let spec = parse(input).unwrap();
+    let m = build(&spec).unwrap();
+    assert_eq!(m.mixed_material_visits, 1);
+    assert!(serde_json::to_value(&m).unwrap().get("warnings").is_none());
+    verify(&m, input);
+}
+
+#[test]
+fn profile_junctions_keep_sharp_and_tangent_cases_distinct() {
+    let mut s = parse(include_str!("../examples/profiles.json")).unwrap();
+    let m = build(&s).unwrap();
+    assert_eq!(m.paths.len(), 10);
+    assert_eq!(m.min, [-36, 0, -19]);
+    assert_eq!(m.block_count, 274);
+    assert_eq!(m.paths[2].closed, Some(true));
+    assert_eq!(m.paths[2].smooth_at, ["A15", "B15"]);
+    s.paths[3].smooth_at.push("J16".into());
+    assert_eq!(build(&s).unwrap().paths[3].smooth_at.last().unwrap(), "J16");
+}
+
+#[test]
+fn mirrored_porch_uses_both_crest_neighbors_and_no_extra_voxels() {
+    let input = r#"{
+      "schema":"svoxel.frame.v1",
+      "points":{"L":[-7,7,26],"T":[0,14,26],"R":[7,7,26]},
+      "curves":[{"type":"line","points":["L","T"]},{"type":"line","points":["T","R"]}],
+      "paths":[{"id":"porch","role":"roof","edges":["e1","e2"]}]
+    }"#;
+    let s = parse(input).unwrap();
+    let m = build(&s).unwrap();
+    assert_eq!(m.block_count, 29);
+    assert!(m.edges[0].cells.contains(&[-1, 14, 26]));
+    assert!(m.edges[1].cells.contains(&[1, 14, 26]));
+    verify(&m, input);
+}
+
+#[test]
+fn preview_is_a_valid_rgb_png() {
+    let j = Job::new();
+    j.start();
+    j.preview(include_str!("../examples/eave_17.json"));
+    let data = std::fs::read(j.0.join(".svoxel/SVoxel_flow.png")).unwrap();
+    let decoder = png::Decoder::new(std::io::Cursor::new(data));
+    let mut reader = decoder.read_info().unwrap();
+    let mut pixels = vec![0; reader.output_buffer_size().unwrap()];
+    let result = reader.next_frame(&mut pixels).unwrap();
+    assert_eq!(result.color_type, png::ColorType::Rgb);
+    let (pixels, tail) = pixels.as_chunks::<3>();
+    assert!(tail.is_empty() && pixels.iter().any(|p| p != &pixels[0]));
+}
+
+fn read_blocks(bytes: Vec<u8>, size: [usize; 3], min: Cell) -> BTreeMap<Cell, String> {
     let mut raw = vec![];
     GzDecoder::new(bytes.as_slice())
         .read_to_end(&mut raw)
@@ -40,11 +131,11 @@ fn verify(m: &Model) {
         tag(s, 2, id);
         u16::from_be_bytes(read(s)) as usize
     });
-    assert_eq!([w, h, l], m.size);
+    assert_eq!([w, h, l], size);
     tag(s, 11, "Offset");
     assert_eq!(int(s), 3);
     let offset = [int(s), int(s), int(s)];
-    assert_eq!(offset, m.min);
+    assert_eq!(offset, min);
     tag(s, 10, "Blocks");
     tag(s, 10, "Palette");
     let mut palette = BTreeMap::new();
@@ -66,7 +157,7 @@ fn verify(m: &Model) {
                         offset[1] + y as i32,
                         offset[2] + z as i32,
                     ];
-                    seen.insert(world, palette[&id]);
+                    seen.insert(world, palette[&id].to_owned());
                 }
             }
         }
@@ -75,60 +166,68 @@ fn verify(m: &Model) {
     assert_eq!(read::<1>(s), [10]);
     assert_eq!(int(s), 0);
     assert_eq!(*s, &[0, 0, 0]);
-    let mut expected = BTreeMap::new();
-    for edge in &m.edges {
-        for &cell in &edge.cells {
-            expected.entry(cell).or_insert(edge.block.as_str());
-        }
-    }
-    assert_eq!(seen.len(), m.block_count);
-    assert_eq!(seen, expected);
+    seen
 }
 
 #[test]
-fn roundtrip_every_sample_including_negative_coordinates() {
-    for input in [
-        include_str!("../examples/curves.json"),
-        include_str!("../examples/profiles.json"),
-        include_str!("../examples/eave_17.json"),
+fn faces_require_two_reviews_and_export_the_previously_reviewed_blocks() {
+    use serde_json::{json, Value};
+    for text in [
+        include_str!("../examples/surfaces/01_planar.json"),
+        include_str!("../examples/surfaces/02_ruled.json"),
+        include_str!("../examples/surfaces/03_revolve.json"),
+        include_str!("../examples/surfaces/04_coons.json"),
+        include_str!("../examples/surfaces/05_shared_roof.json"),
     ] {
-        let m = build(&parse(input).unwrap()).unwrap();
-        verify(&m);
+        let j = Job::new();
+        let drawing_id = j.drawing();
+        let mut d: Value = serde_json::from_str(text).unwrap();
+        d["session"] = j.read(".svoxel/SVoxel_flow.json")["session"].clone();
+        d["drawing_id"] = drawing_id;
+        j.write("design.json", d);
+        assert!(j.exec(&["--plan", "design.json"]));
+        assert!(j.exec(&["--preview"]));
+        let wire = j.read(".svoxel/SVoxel_flow.geometry.json");
+        assert_eq!(wire["building"]["fills"], json!([]));
+        assert!(!j.0.join(".svoxel/SVoxel_levels.svg").exists());
+        let approve = |g: &Value| {
+            j.write("review.json",json!({"decision":"approve","revision":g["revision"],"reason":"自动回归，核对两阶段输出"}))
+        };
+        approve(&wire);
+        assert!(j.submit());
+        assert!(!j.0.join("output").exists());
+        assert_eq!(j.read(".svoxel/SVoxel_wire.geometry.json"), wire);
+        assert!(!j.submit());
+        let solid = j.read(".svoxel/SVoxel_flow.geometry.json");
+        assert_ne!(solid["revision"], wire["revision"]);
+        assert_eq!(solid["edges"], wire["edges"]);
+        assert!(solid["building"]["faces"][0]["added"].as_u64().unwrap() > 0);
+        approve(&solid);
+        assert!(j.submit());
+        assert!(j.exec(&["--verify"]));
+        let audit = j.read("output/SVoxel_frame.audit.json");
+        assert_eq!(solid["building"], audit["building"]);
+        assert_eq!(audit["frame_review"]["revision"], wire["revision"]);
+        let map = read_blocks(
+            std::fs::read(j.0.join("output/SVoxel_frame.schem")).unwrap(),
+            serde_json::from_value(audit["size"].clone()).unwrap(),
+            serde_json::from_value(audit["min"].clone()).unwrap(),
+        );
+        let mut expected = BTreeMap::new();
+        for item in audit["edges"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .chain(audit["building"]["fills"].as_array().unwrap())
+        {
+            for p in item["cells"].as_array().unwrap() {
+                let coord: Cell = serde_json::from_value(p.clone()).unwrap();
+                expected
+                    .entry(coord)
+                    .or_insert_with(|| item["block"].as_str().unwrap().to_owned());
+            }
+        }
+        assert_eq!(map, expected);
+        assert_eq!(map.len(), audit["block_count"].as_u64().unwrap() as usize);
     }
-}
-
-#[test]
-fn different_materials_cannot_overwrite_the_first_shared_joint() {
-    let mut spec = parse(include_str!("../examples/eave_17.json")).unwrap();
-    spec.curves[1].block = "minecraft:orange_concrete".into();
-    let m = build(&spec).unwrap();
-    assert_eq!(m.mixed_material_visits, 1);
-    assert_eq!(m.warnings.len(), 1);
-    verify(&m);
-}
-
-#[test]
-fn profile_junctions_keep_sharp_and_tangent_cases_distinct() {
-    let mut s = parse(include_str!("../examples/profiles.json")).unwrap();
-    let m = build(&s).unwrap();
-    assert_eq!(m.paths.len(), 6);
-    assert_eq!(m.min, [-36, 0, -19]);
-    assert_eq!(m.block_count, 189);
-    assert!(m.paths[2].closed);
-    assert_eq!(m.paths[2].smooth_at, ["A15", "B15"]);
-    s.paths[3].smooth_at.push("J16".into());
-    assert!(build(&s).unwrap_err().contains("J16"));
-}
-
-#[test]
-fn preview_is_a_valid_rgb_png() {
-    let m = build(&parse(include_str!("../examples/eave_17.json")).unwrap()).unwrap();
-    let data = m.preview().unwrap();
-    let decoder = png::Decoder::new(std::io::Cursor::new(data));
-    let mut reader = decoder.read_info().unwrap();
-    let mut pixels = vec![0; reader.output_buffer_size().unwrap()];
-    let result = reader.next_frame(&mut pixels).unwrap();
-    assert_eq!(result.color_type, png::ColorType::Rgb);
-    let (pixels, tail) = pixels.as_chunks::<3>();
-    assert!(tail.is_empty() && pixels.iter().any(|p| p != &pixels[0]));
 }

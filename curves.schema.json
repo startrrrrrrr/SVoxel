@@ -1,268 +1,519 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "SVoxel 1.0.0 三维曲线规格",
+  "title": "SVoxel 线框绘图字段参考",
+  "description": "几何输入供 AI 绘图使用，路径为可选分组和配色标记。复核决定单独提交。",
   "type": "object",
-  "additionalProperties": false,
   "required": [
     "points",
     "curves"
   ],
   "properties": {
     "schema": {
-      "const": "svoxel.curves.v1"
+      "type": "string",
+      "examples": [
+        "svoxel.frame.v1"
+      ]
     },
     "tolerance": {
-      "description": "曲线到采样折线的弦误差上限，单位为方块。",
       "type": "number",
-      "minimum": 0.001,
-      "maximum": 0.25,
+      "exclusiveMinimum": 0,
       "default": 0.0625
     },
     "points": {
       "type": "object",
       "propertyNames": {
-        "$ref": "#/$defs/id"
+        "minLength": 1
       },
-      "minProperties": 1,
-      "maxProperties": 65536,
       "additionalProperties": {
-        "type": "array",
-        "description": "[X 东, Y 上, Z 南]，整数为方块中心。",
-        "items": {
-          "type": "number",
-          "minimum": -30000000,
-          "maximum": 30000000
-        },
-        "minItems": 3,
-        "maxItems": 3
+        "$ref": "#/$defs/point"
       }
     },
     "curves": {
       "type": "array",
-      "minItems": 1,
-      "maxItems": 4096,
       "items": {
-        "$ref": "#/$defs/edge"
+        "type": "object",
+        "required": [
+          "type",
+          "points"
+        ],
+        "properties": {
+          "id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "type": {
+            "enum": [
+              "line",
+              "arc3",
+              "bezier3",
+              "catmull_rom",
+              "ellipse",
+              "helix"
+            ]
+          },
+          "points": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "直线和椭圆、螺旋用两点。圆弧三点，贝塞尔四点，过点样条至少三点。"
+          },
+          "axes": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "minItems": 3,
+            "maxItems": 3,
+            "items": {
+              "type": "string"
+            }
+          },
+          "clockwise": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "axis": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "minItems": 2,
+            "maxItems": 2,
+            "items": {
+              "type": "string"
+            }
+          },
+          "turns": {
+            "type": [
+              "number",
+              "null"
+            ]
+          }
+        }
       }
     },
     "paths": {
       "type": "array",
-      "maxItems": 4096,
       "items": {
-        "$ref": "#/$defs/path"
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "role": {
+            "type": "string",
+            "description": "用途标记只影响识别色。可自定义。"
+          },
+          "edges": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "closed": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "smooth_at": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      }
+    },
+    "parameters": {
+      "type": "object",
+      "propertyNames": {
+        "minLength": 1
+      },
+      "additionalProperties": {
+        "type": "number"
+      }
+    },
+    "frames": {
+      "type": "object",
+      "propertyNames": {
+        "minLength": 1
+      },
+      "additionalProperties": {
+        "type": "object",
+        "properties": {
+          "origin": {
+            "type": "string",
+            "minLength": 1
+          },
+          "x": {
+            "$ref": "#/$defs/vector"
+          },
+          "y": {
+            "$ref": "#/$defs/vector"
+          }
+        },
+        "required": [
+          "origin",
+          "x",
+          "y"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "instances": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "transform": {
+            "$ref": "#/$defs/transform"
+          },
+          "count": {
+            "$ref": "#/$defs/scalar"
+          },
+          "points": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "curves": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "paths": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        },
+        "required": [
+          "id",
+          "transform"
+        ],
+        "additionalProperties": false,
+        "anyOf": [
+          {
+            "required": [
+              "points"
+            ],
+            "properties": {
+              "points": {
+                "minItems": 1
+              }
+            }
+          },
+          {
+            "required": [
+              "curves"
+            ],
+            "properties": {
+              "curves": {
+                "minItems": 1
+              }
+            }
+          },
+          {
+            "required": [
+              "paths"
+            ],
+            "properties": {
+              "paths": {
+                "minItems": 1
+              }
+            }
+          }
+        ]
       }
     }
   },
   "$defs": {
-    "id": {
-      "type": "string",
-      "minLength": 1,
-      "maxLength": 128,
-      "pattern": "^(?!-)[^\\s\\u0000-\\u001f\\u007f]+$"
-    },
-    "edge": {
-      "type": "object",
-      "required": [
-        "type",
-        "points"
-      ],
-      "properties": {
-        "id": {
-          "$ref": "#/$defs/id"
-        },
-        "block": {
-          "enum": [
-            "minecraft:white_concrete",
-            "minecraft:light_gray_concrete",
-            "minecraft:gray_concrete",
-            "minecraft:black_concrete",
-            "minecraft:brown_concrete",
-            "minecraft:red_concrete",
-            "minecraft:orange_concrete",
-            "minecraft:yellow_concrete",
-            "minecraft:lime_concrete",
-            "minecraft:green_concrete",
-            "minecraft:cyan_concrete",
-            "minecraft:light_blue_concrete",
-            "minecraft:blue_concrete",
-            "minecraft:purple_concrete",
-            "minecraft:magenta_concrete",
-            "minecraft:pink_concrete",
-            "minecraft:stone",
-            "minecraft:quartz_block",
-            "minecraft:stone_bricks",
-            "minecraft:oak_planks"
-          ],
-          "default": "minecraft:white_concrete"
-        }
-      },
+    "scalar": {
       "oneOf": [
         {
-          "description": "起点、终点",
-          "properties": {
-            "type": {
-              "const": "line"
-            },
-            "points": {
-              "type": "array",
-              "items": {
-                "$ref": "#/$defs/id"
-              },
-              "minItems": 2,
-              "maxItems": 2
-            }
-          }
+          "type": "number"
         },
         {
-          "description": "起点、必须经过的点、终点",
-          "properties": {
-            "type": {
-              "const": "arc3"
-            },
-            "points": {
-              "type": "array",
-              "items": {
-                "$ref": "#/$defs/id"
-              },
-              "minItems": 3,
-              "maxItems": 3
-            }
-          }
-        },
-        {
-          "description": "起点、控制点一、控制点二、终点",
-          "properties": {
-            "type": {
-              "const": "bezier3"
-            },
-            "points": {
-              "type": "array",
-              "items": {
-                "$ref": "#/$defs/id"
-              },
-              "minItems": 4,
-              "maxItems": 4
-            }
-          }
-        },
-        {
-          "description": "依次经过的点，闭环时重复第一个点名",
-          "properties": {
-            "type": {
-              "const": "catmull_rom"
-            },
-            "points": {
-              "type": "array",
-              "items": {
-                "$ref": "#/$defs/id"
-              },
-              "minItems": 3
-            }
-          }
-        },
-        {
-          "description": "起点、终点。axes 为中心和两条半轴的端点",
-          "properties": {
-            "type": {
-              "const": "ellipse"
-            },
-            "points": {
-              "type": "array",
-              "items": {
-                "$ref": "#/$defs/id"
-              },
-              "minItems": 2,
-              "maxItems": 2
-            },
-            "axes": {
-              "type": "array",
-              "items": {
-                "$ref": "#/$defs/id"
-              },
-              "minItems": 3,
-              "maxItems": 3
-            },
-            "clockwise": {
-              "type": "boolean",
-              "default": false
-            }
-          },
-          "required": [
-            "axes"
-          ]
-        },
-        {
-          "description": "起点、终点。axis 为轴起点与终点，turns 采用右手规则",
-          "properties": {
-            "type": {
-              "const": "helix"
-            },
-            "points": {
-              "type": "array",
-              "items": {
-                "$ref": "#/$defs/id"
-              },
-              "minItems": 2,
-              "maxItems": 2
-            },
-            "axis": {
-              "type": "array",
-              "items": {
-                "$ref": "#/$defs/id"
-              },
-              "minItems": 2,
-              "maxItems": 2
-            },
-            "turns": {
-              "type": "number",
-              "minimum": -1024,
-              "maximum": 1024,
-              "not": {
-                "exclusiveMinimum": -0.000001,
-                "exclusiveMaximum": 0.000001
-              }
-            }
-          },
-          "required": [
-            "axis",
-            "turns"
-          ]
+          "type": "string",
+          "pattern": "^[$].+"
         }
-      ],
-      "unevaluatedProperties": false
+      ]
     },
-    "path": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": [
-        "id",
-        "edges"
-      ],
-      "properties": {
-        "id": {
-          "$ref": "#/$defs/id"
-        },
-        "edges": {
-          "type": "array",
-          "minItems": 1,
-          "items": {
-            "type": "string",
-            "pattern": "^-?(?!-)[^\\s\\u0000-\\u001f\\u007f-][^\\s\\u0000-\\u001f\\u007f]*$"
+    "vector": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/scalar"
+      },
+      "minItems": 3,
+      "maxItems": 3
+    },
+    "transform": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "translate": {
+              "$ref": "#/$defs/vector"
+            }
           },
-          "description": "有序边名，前缀 - 表示反向引用。"
+          "required": [
+            "translate"
+          ],
+          "additionalProperties": false
         },
-        "closed": {
-          "type": "boolean"
-        },
-        "smooth_at": {
-          "type": "array",
-          "items": {
-            "$ref": "#/$defs/id"
+        {
+          "type": "object",
+          "properties": {
+            "center": {
+              "type": "string",
+              "minLength": 1
+            }
           },
-          "minItems": 0,
-          "description": "需检查同向相切的接点 ID。"
+          "required": [
+            "center"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "mirror": {
+              "type": "object",
+              "properties": {
+                "origin": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "normal": {
+                  "$ref": "#/$defs/vector"
+                }
+              },
+              "required": [
+                "origin",
+                "normal"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "mirror"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "rotate": {
+              "type": "object",
+              "properties": {
+                "axis": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "minItems": 2,
+                  "maxItems": 2
+                },
+                "angle_deg": {
+                  "$ref": "#/$defs/scalar"
+                }
+              },
+              "required": [
+                "axis",
+                "angle_deg"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "rotate"
+          ],
+          "additionalProperties": false
         }
-      }
+      ]
+    },
+    "point": {
+      "oneOf": [
+        {
+          "$ref": "#/$defs/vector"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "from": {
+              "type": "string",
+              "minLength": 1
+            },
+            "offset": {
+              "$ref": "#/$defs/vector"
+            }
+          },
+          "required": [
+            "from",
+            "offset"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "frame": {
+              "type": "string",
+              "minLength": 1
+            },
+            "local": {
+              "$ref": "#/$defs/vector"
+            }
+          },
+          "required": [
+            "frame",
+            "local"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "from": {
+              "type": "string",
+              "minLength": 1
+            },
+            "direction": {
+              "$ref": "#/$defs/vector"
+            },
+            "distance": {
+              "$ref": "#/$defs/scalar"
+            }
+          },
+          "required": [
+            "from",
+            "direction",
+            "distance"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "from": {
+              "type": "string",
+              "minLength": 1
+            },
+            "parallel": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1
+              },
+              "minItems": 2,
+              "maxItems": 2
+            },
+            "normal": {
+              "$ref": "#/$defs/vector"
+            },
+            "distance": {
+              "$ref": "#/$defs/scalar"
+            }
+          },
+          "required": [
+            "from",
+            "parallel",
+            "normal",
+            "distance"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "curve": {
+              "type": "string",
+              "minLength": 1
+            },
+            "t": {
+              "$ref": "#/$defs/scalar"
+            }
+          },
+          "required": [
+            "curve",
+            "t"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "curve": {
+              "type": "string",
+              "minLength": 1
+            },
+            "distance": {
+              "$ref": "#/$defs/scalar"
+            }
+          },
+          "required": [
+            "curve",
+            "distance"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "tangent": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1
+              },
+              "minItems": 2,
+              "maxItems": 2
+            },
+            "ratio": {
+              "$ref": "#/$defs/scalar"
+            }
+          },
+          "required": [
+            "tangent",
+            "ratio"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "source": {
+              "type": "string",
+              "minLength": 1
+            },
+            "transform": {
+              "$ref": "#/$defs/transform"
+            }
+          },
+          "required": [
+            "source",
+            "transform"
+          ],
+          "additionalProperties": false
+        }
+      ]
     }
   }
 }

@@ -1,0 +1,24 @@
+{
+  "schema": "svoxel.building.v1",
+  "target": "structure",
+  "session": "替换为本次任务号",
+  "drawing_id": "替换为本次图号",
+  "request": "半球穹顶",
+  "concept": "使用四分之一圆弧作母线",
+  "plan": "绕竖轴旋转一周，底面开放",
+  "points": {
+    "O": [0, 0, 0],
+    "A": [-8, 0, 0],
+    "P": [-4.8, 6.4, 0],
+    "B": [0, 8, 0]
+  },
+  "curves": [
+    {"id": "arc", "type": "arc3", "points": ["A", "P", "B"]}
+  ],
+  "paths": [
+    {"id": "profile", "edges": ["arc"], "closed": false, "role": "roof"}
+  ],
+  "faces": [
+    {"id": "dome", "type": "revolve", "profile": "profile", "axis": ["O", "B"], "sweep_deg": 360, "block": "minecraft:light_blue_concrete"}
+  ]
+}

@@ -1,0 +1,40 @@
+{
+  "schema": "svoxel.building.v1",
+  "target": "structure",
+  "session": "替换为本次任务号",
+  "drawing_id": "替换为本次图号",
+  "request": "双曲翘檐屋面",
+  "concept": "左侧与右侧曲线控制弧度",
+  "plan": "反向引用屋脊，四角共点",
+  "points": {
+    "A": [0, 3, 2],
+    "C1": [0.8, 0.45, 1.6],
+    "C2": [4, 0, 0],
+    "J": [6, 0, 0],
+    "C3": [8, 0, 0],
+    "C4": [11.2, 0.45, 1.6],
+    "B": [12, 3, 2],
+    "L": [1.5, 6.4, -5],
+    "R": [10.5, 6.4, -5],
+    "left1": [0.5, 2.0, -0.3333333333333333],
+    "left2": [1.0, 3.1333333333333333, -2.6666666666666665],
+    "right1": [11.5, 2.0, -0.3333333333333333],
+    "right2": [11.0, 3.1333333333333333, -2.6666666666666665]
+  },
+  "curves": [
+    {"id": "e1", "type": "bezier3", "points": ["A", "C1", "C2", "J"]},
+    {"id": "e2", "type": "bezier3", "points": ["J", "C3", "C4", "B"]},
+    {"id": "r", "type": "line", "points": ["R", "L"]},
+    {"id": "e_left", "type": "bezier3", "points": ["A", "left1", "left2", "L"]},
+    {"id": "e_right", "type": "bezier3", "points": ["B", "right1", "right2", "R"]}
+  ],
+  "paths": [
+    {"id": "eave", "edges": ["e1", "e2"], "closed": false, "smooth_at": ["J"], "role": "roof"},
+    {"id": "ridge", "edges": ["r"], "closed": false, "role": "roof"},
+    {"id": "left", "edges": ["e_left"], "closed": false, "role": "roof"},
+    {"id": "right", "edges": ["e_right"], "closed": false, "role": "roof"}
+  ],
+  "faces": [
+    {"id": "roof", "type": "coons", "v0": "eave", "v1": "-ridge", "u0": "left", "u1": "right", "block": "minecraft:light_blue_concrete"}
+  ]
+}

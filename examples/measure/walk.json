@@ -1,0 +1,41 @@
+{
+  "queries": [
+    {
+      "op": "solid",
+      "space": "space:一层/entry"
+    },
+    {
+      "op": "describe",
+      "object": "boundary:一层/中墙"
+    },
+    {
+      "op": "solid"
+    },
+    {
+      "op": "walk",
+      "min": [
+        1,
+        1,
+        1
+      ],
+      "max": [
+        23,
+        1,
+        15
+      ],
+      "from": [
+        10,
+        1,
+        8
+      ],
+      "to": [
+        14,
+        1,
+        8
+      ],
+      "height": 2,
+      "width": 1,
+      "step": 0
+    }
+  ]
+}

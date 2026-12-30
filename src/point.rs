@@ -30,6 +30,20 @@ impl Point3D {
     pub fn coords(self) -> [f64; 3] {
         [self.0, self.1, self.2]
     }
+    /// 罗德里格斯公式，axis 必须是单位向量。只给精确的整圈和直角使用精确值，
+    /// 避免三角函数残差乘上大半径后把半格端点推到相邻格。
+    pub(crate) fn rotate_deg(self, origin: Self, axis: Self, degrees: f64) -> Self {
+        let (s, c) = match degrees % 360. {
+            0. => return self,
+            90. | -270. => (1., 0.),
+            -90. | 270. => (-1., 0.),
+            180. | -180. => (0., -1.),
+            angle => angle.to_radians().sin_cos(),
+        };
+        let d = self - origin;
+        let r = d - axis * axis.dot(d);
+        self + r * (c - 1.) + axis.cross(r) * s
+    }
     pub fn valid(self) -> bool {
         self.coords().iter().all(|x| x.abs() <= 30_000_000.)
     }
