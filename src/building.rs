@@ -111,13 +111,13 @@ pub(super) fn resolve(text: &str) -> Result<Resolved> {
     })
 }
 
-pub(super) fn render(text: &str, stage: Target) -> Result<(Model, String)> {
+pub(super) fn render(text: &str, stage: Target, draw_sheet: bool) -> Result<(Model, String)> {
     let design = resolve(text)?;
     if stage == Target::Structure && design.target != stage {
         return Err("线框任务不能追加实体阶段".into());
     }
     let (mut model, levels, fills, faces, svg) =
-        construct(&design, stage == Target::Structure, true)?;
+        construct(&design, stage == Target::Structure, draw_sheet)?;
     let source =
         serde_json::from_str(text.trim_start_matches('\u{feff}')).map_err(|e| e.to_string())?;
     model.building = Some(Report {

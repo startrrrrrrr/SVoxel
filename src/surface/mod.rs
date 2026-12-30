@@ -4,14 +4,14 @@ mod raster;
 mod refine;
 mod seams;
 
-use crate::{frame, layout, Cell, Model, Point3D as P, Result, Spec};
+use crate::{layout, Cell, Model, Point3D as P, Result, Spec};
 use serde::{Deserialize, Serialize};
 use std::collections::{btree_map::Entry, BTreeSet};
 
 #[derive(Deserialize)]
 pub(crate) struct Face {
     pub(crate) id: String,
-    block: String,
+    block: crate::Block,
     #[serde(flatten)]
     shape: Shape,
 }
@@ -58,7 +58,7 @@ pub struct Summary {
     id: String,
     #[serde(rename = "type")]
     kind: &'static str,
-    block: &'static str,
+    block: String,
     algorithm: &'static str,
     triangles: usize,
     shared_splits: usize,
@@ -102,35 +102,6 @@ fn charge(left: &mut usize, n: usize) -> Result<()> {
     Ok(())
 }
 
-fn color(block: &str) -> Result<frame::Swatch> {
-    // 沿用白模识别色，预览和投影共享方块名。无法映射的名称明确报错。
-    const EXTRA: [frame::Swatch; 7] = [
-        ("minecraft:orange_concrete", [224, 97, 1]),
-        ("minecraft:magenta_concrete", [169, 48, 159]),
-        ("minecraft:light_blue_concrete", [36, 137, 199]),
-        ("minecraft:lime_concrete", [94, 168, 24]),
-        ("minecraft:pink_concrete", [214, 101, 143]),
-        ("minecraft:purple_concrete", [100, 31, 156]),
-        ("minecraft:black_concrete", [14, 15, 19]),
-    ];
-    [
-        "foundation",
-        "floor",
-        "column",
-        "beam",
-        "brace",
-        "roof",
-        "opening",
-        "stair",
-        "partition",
-    ]
-    .into_iter()
-    .map(frame::swatch)
-    .chain(EXTRA)
-    .find(|x| x.0 == block)
-    .ok_or_else(|| format!("曲面材质 {block} 未支持，请填写原版 16 色混凝土的完整方块名"))
-}
-
 /// 只测点名的面。正式构造的 stitch 仅在原三角形内分割，不改变面域。
 /// 共享同一套曲线截取、空洞奇偶填充和细分逻辑，不进行面取格。
 pub(crate) fn measure(spec: &Spec, model: &Model, face: &Face) -> Result<(Vec<Tri>, f64)> {
@@ -170,7 +141,7 @@ pub(super) fn apply(
             return Err(format!("曲面 id 为空或重复，{}", f.id));
         }
         let error = |s: String| format!("曲面 {}，{s}", f.id);
-        let swatch = color(&f.block).map_err(error)?;
+        let swatch = f.block.0.clone();
         let (kind, mesh) = paths
             .build(&f.shape, &mut seams, &mut budget)
             .map_err(error)?;
@@ -190,7 +161,7 @@ pub(super) fn apply(
             }
             match model.blocks.entry(p) {
                 Entry::Vacant(e) => {
-                    e.insert(swatch);
+                    e.insert(swatch.clone());
                     cells.push(p);
                 }
                 Entry::Occupied(_) => overlap += 1,
@@ -199,7 +170,7 @@ pub(super) fn apply(
         reports.push(Summary {
             id: f.id.clone(),
             kind,
-            block: swatch.0,
+            block: swatch.0.to_string(),
             algorithm: "triangle_aabb_sat",
             triangles: mesh.tris.len(),
             shared_splits: mesh.shared_splits,
@@ -213,7 +184,7 @@ pub(super) fn apply(
             fills.push(layout::Fill {
                 level: String::new(),
                 part: f.id.clone(),
-                block: swatch.0,
+                block: swatch.0.to_string(),
                 cells,
             });
         }

@@ -1,0 +1,32 @@
+# SVoxel 源码与资源来源说明
+
+## 结论与适用范围
+
+本次比对覆盖 SVoxel 1.0.0 重构、1.1.0 以及 1.2.0 发布候选内容。未发现当前构建引入 Ouranix 引擎、前端、MCP 或旧模组资源的证据。比对可识别相同文件和部分连续片段，无法排除改写、翻译、拆分或未留存的来源，也无法单独确定作品的法律性质。
+
+### 历史边界
+
+| 范围 | 依据 |
+| --- | --- |
+| 早期项目 | [Ouranix v1.8.8](https://github.com/ChthollySeniorious1105/ouranix/tree/v1.8.8) 与早期实验分支，至 `a1e16f0`，共 204 次提交 |
+| 独立开发历史 | 从 `05e7ec4` 的 1.0.0 重构开始，随后为 `402078d` 的 1.1.0。两份源码快照均保留原作者、日期及文件树 |
+| 本次对照 | 1.2.0 增补来源说明前的 75 个文件，其中 Rust 源文件 46 个，包含测试和构建脚本 |
+
+旧线和新线的文件按 Git 内容标识去重。新线三份快照共 132 份不同内容，和旧线 4,294 份不同内容没有整文件相同的记录。比较范围包括历史上已经移出的样例与生成文件。
+
+### 代码和数据
+
+- 对比新架构 77 份与旧线 1,715 份不同版本的 Rust 文件。忽略空白和注释后按词法片段抽查，并额外对普通标识符做统一替换后比较。长片段筛查未发现匹配。缩短窗口后，逐项复核的相同片段集中在 Gzip 写入、格式化方块属性、XML 转义和常规导入。命中片段本身不足以推断具体来源。
+- 去空白后的连续行匹配集中在 Cargo 自动生成的依赖锁、第三方许可文本和一处历史 JSON Schema 的通用字段。对 JSON 排序并展开后，未发现连续六条有效行相同的样例或数据片段。
+- [导出器](src/export.rs)按 [Sponge Schematic v3](https://github.com/SpongePowered/Schematic-Specification/blob/master/versions/schematic-3.md) 写入调色板、偏移和方块数据。SVoxel 从最终格点表生成投影。旧版 Ouranix 使用世界区域和另一套 NBT 写入流程。共享格式和压缩库分别记录在格式文档和依赖清单中。
+- [原版方块表](data/README.md)由 Minecraft Java 1.21.1 数据生成器报告提取。注册名、属性、候选值和默认值均能从报告复原。原版数据和商标的权利归各自权利人。使用时请查阅 [Minecraft EULA](https://www.minecraft.net/en-us/eula) 与[使用指南](https://www.minecraft.net/en-us/usage-guidelines)。随附内容不含游戏程序、原版贴图或用户模组 JAR。
+- [曲面示例](examples/surfaces/)中编号 01 至 04 的点和曲线来自 SVoxel 项目的 `SVoxel_Surface_Handoff` 交接包。项目负责人确认，包内计算资料由其使用另一款 AI 为 SVoxel 专门制作，来源独立于 Ouranix。团队将四个样例适配到统一建筑协议。包内还收录了三份与 1.0.0 一致的早期线框样例。交接包的 Python 和 C++ 实验程序、实验数据集与图片未随版本分发。
+- Rust 第三方依赖及对应许可见 [Cargo.lock](Cargo.lock) 和 [Windows x64 第三方声明](THIRD_PARTY_NOTICES.txt)。第三方许可仅适用于相应组件。
+
+## 许可边界
+
+Ouranix v1.8.8 的核心引擎与 Studio 采用 [AGPL-3.0-or-later](https://github.com/ChthollySeniorious1105/ouranix/blob/v1.8.8/LICENSE)。项目提供的[额外许可](https://github.com/ChthollySeniorious1105/ouranix/blob/v1.8.8/LICENSE-EXCEPTIONS.md)分别涉及用户生成内容及列明的评测工具。两项例外均未豁免引擎代码。涉及复制或改编时，应按实际涉及的材料和[许可证正文](https://spdx.org/licenses/AGPL-3.0-or-later.html)判断义务。更名、变更提交历史或致谢均不能替代对原许可的履行。
+
+此次整理未添加 SVoxel 自有部分的项目级开源许可。第三方组件的声明和对历史项目的致谢不构成对 SVoxel 全部源码的授权。
+
+新增外部源码、样例或资源时，请同时记录来源、对应版本、涉及的文件和可适用的授权依据。若发现早期材料仍有实质沿用，请保留原始声明并重新核对其分发条件。

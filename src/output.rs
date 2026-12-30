@@ -87,7 +87,7 @@ fn retry(mut operation: impl FnMut() -> io::Result<()>) -> io::Result<()> {
 pub(super) fn publish<const N: usize>(
     work: &Path,
     artifacts: [(PathBuf, Vec<u8>); N],
-    check: impl FnOnce() -> io::Result<()>,
+    check: impl FnOnce(&[(PathBuf, Vec<u8>); N]) -> io::Result<()>,
 ) -> Result<(), String> {
     let targets: [PathBuf; N] = std::array::from_fn(|i| artifacts[i].0.clone());
     let pending = work.join(".SVoxel_flow.pending");
@@ -135,7 +135,7 @@ pub(super) fn publish<const N: usize>(
                 return Err(format!("写入后回读不一致，{}", path.display()));
             }
         }
-        check().map_err(|e| e.to_string())
+        check(&artifacts).map_err(|e| e.to_string())
     })();
     if let Err(err) = commit {
         let mut restored = true;

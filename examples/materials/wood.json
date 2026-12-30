@@ -1,0 +1,41 @@
+{
+  "schema": "svoxel.building.v1",
+  "target": "structure",
+  "session": "替换为本次任务号",
+  "drawing_id": "替换为本次图号",
+  "request": "单跨木构门廊，前侧开放",
+  "concept": "四角竖向原木柱，横梁顺跨度，木楼板，背面石砖墙",
+  "plan": "柱距东西八格、南北四格，梁顶标高五格，北面实墙，南面通行",
+  "points": {
+    "a":[0,0,0], "b":[8,0,0], "c":[8,0,4], "d":[0,0,4],
+    "e":[0,5,0], "f":[8,5,0], "g":[8,5,4], "h":[0,5,4]
+  },
+  "curves": [
+    {"type":"line","id":"ae","points":["a","e"]},
+    {"type":"line","id":"bf","points":["b","f"]},
+    {"type":"line","id":"cg","points":["c","g"]},
+    {"type":"line","id":"dh","points":["d","h"]},
+    {"type":"line","id":"ab","points":["a","b"]},
+    {"type":"line","id":"bc","points":["b","c"]},
+    {"type":"line","id":"cd","points":["c","d"]},
+    {"type":"line","id":"da","points":["d","a"]},
+    {"type":"line","id":"ef","points":["e","f"]},
+    {"type":"line","id":"fg","points":["f","g"]},
+    {"type":"line","id":"gh","points":["g","h"]},
+    {"type":"line","id":"he","points":["h","e"]}
+  ],
+  "paths": [
+    {"id":"posts","role":"column","edges":["ae","bf","cg","dh"],"block":"minecraft:oak_log[axis=y]"},
+    {"id":"base","role":"floor","edges":["ab","bc","cd","da"],"block":"minecraft:spruce_planks"},
+    {"id":"north","role":"beam","edges":["ef"],"block":"minecraft:oak_log[axis=x]"},
+    {"id":"south","role":"beam","edges":["gh"],"block":"minecraft:oak_log[axis=x]"},
+    {"id":"east","role":"beam","edges":["fg"],"block":"minecraft:oak_log[axis=z]"},
+    {"id":"west","role":"beam","edges":["he"],"block":"minecraft:oak_log[axis=z]"},
+    {"id":"rim","role":"roof","edges":["ef","fg","gh","he"],"closed":true}
+  ],
+  "floors":[
+    {"id":"底层","height":5,"outline":["ab","bc","cd","da"],"block":"minecraft:spruce_planks",
+      "boundaries":[{"id":"背墙","edges":["ab"],"construction":"exterior","block":"minecraft:stone_bricks"}]}
+  ],
+  "faces":[{"id":"顶板","type":"planar","outer":"rim","block":"minecraft:dark_oak_planks"}]
+}

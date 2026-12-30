@@ -1,5 +1,7 @@
 //! One immutable trace per edge. Paths, audits, preview and schematic all
 //! refer to the same lattice positions, even when a path is reversed.
+pub mod blocks;
+pub use blocks::Block;
 mod building;
 mod curves;
 mod export;
@@ -21,6 +23,8 @@ use std::collections::BTreeMap;
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 pub const DATA_VERSION: i32 = 3955;
+pub const MINECRAFT_VERSION: &str = "1.21.1";
+pub const SCHEMATIC_VERSION: i32 = 3;
 const MAX_VOLUME: usize = 16_777_216;
 type Result<T> = std::result::Result<T, String>;
 
@@ -113,7 +117,7 @@ fn build_on(spec: &Spec, grid: voxel::Grid) -> Result<Model> {
         let id = curve.id.clone().unwrap_or_else(|| format!("e{}", i + 1));
         let (color, references, reversed_references) = styles
             .get(id.as_str())
-            .copied()
+            .cloned()
             .unwrap_or_else(frame::unmarked);
         let trace = curves::trace(spec, curve, &mut remaining_samples)
             .map_err(|e| format!("边 {id}，{e}"))?;
@@ -128,7 +132,7 @@ fn build_on(spec: &Spec, grid: voxel::Grid) -> Result<Model> {
             // At joints and intersections the first declared material wins.
             match blocks.entry(cell) {
                 std::collections::btree_map::Entry::Vacant(v) => {
-                    v.insert(color);
+                    v.insert(color.clone());
                 }
                 std::collections::btree_map::Entry::Occupied(o) => {
                     overlaps += 1;
@@ -143,7 +147,7 @@ fn build_on(spec: &Spec, grid: voxel::Grid) -> Result<Model> {
             kind: curve.kind,
             start: curve.points[0].clone(),
             end: curve.points.last().unwrap().clone(),
-            block: color.0.into(),
+            block: color.0.to_string(),
             sample_count,
             references,
             reversed_references,

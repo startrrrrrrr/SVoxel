@@ -14,15 +14,28 @@ fn run() -> Result<(), String> {
         .iter()
         .any(|s| s == "--out" || s.to_string_lossy().starts_with("--out="))
     {
-        return Err("不接受 --out。正式成果固定写入程序旁的 output，请移除该参数。".into());
+        return Err("不接受 --out。正式成果固定写入任务目录的 output，请移除该参数。".into());
     }
-    let step = match args.as_slice() {
+    let (project, args) = match args.as_slice() {
+        [flag, name, tail @ ..] if flag == "--project" && !tail.is_empty() => {
+            (Some(name.to_str().ok_or("项目名须为有效文本")?), tail)
+        }
+        [flag, ..] if flag == "--project" => {
+            return Err("示例：SVoxel.exe --project 潮汐小屋 --start".into())
+        }
+        args => (None, args),
+    };
+    let step = match args {
         [] => return show_guide(),
         [arg] if arg == "--help" || arg == "-h" => return show_guide(),
         [arg] if arg == "--version" || arg == "-V" => {
             println!("SVoxel {VERSION}");
             return Ok(());
         }
+        [arg] if arg=="--blocks"=>return print_json(svoxel::blocks::list("",0)?),
+        [arg,filter] if arg=="--blocks"=>return print_json(svoxel::blocks::list(&filter.to_string_lossy(),0)?),
+        [arg,filter,offset] if arg=="--blocks"=>return print_json(svoxel::blocks::list(&filter.to_string_lossy(),offset.to_string_lossy().parse().map_err(|_|"offset 应为非负整数")?)?),
+        [arg,id] if arg=="--block"=>return print_json(svoxel::blocks::query(&id.to_string_lossy())?),
         [arg] if arg == "--measure-help" => {
             print!("{}", workflow::MEASURE_GUIDE);
             return Ok(());
@@ -36,11 +49,15 @@ fn run() -> Result<(), String> {
         [flag, path] if flag == "--preview" => Action::Preview(path.into()),
         [flag, path] if flag == "--review" => Action::Review(path.into()),
         [path] if !path.to_string_lossy().starts_with('-') => Action::Preview(path.into()),
-        _ => return Err("每次只执行一个动作。请按 --start、--drawing、--plan、--preview、--review 操作，批准后仅可 --verify。".into()),
+        _ => return Err("每次只执行一个动作。请按 --start 的说明交图、选材、建模和复核，批准后用 --verify 核对。".into()),
     };
-    workflow::run(step)
+    workflow::run_project(step, project)
 }
 
+fn print_json(v: serde_json::Value) -> Result<(), String> {
+    println!("{v}");
+    Ok(())
+}
 fn show_guide() -> Result<(), String> {
     print!("{GUIDE}");
     Ok(())

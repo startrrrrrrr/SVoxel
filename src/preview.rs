@@ -82,7 +82,7 @@ impl Model {
         };
         let mut order: Vec<_> = self.blocks.iter().collect();
         order.sort_by_key(|(c, _)| c[0] + c[1] + c[2]);
-        for (&cell, &role) in order {
+        for (&cell, role) in order {
             let mut o = origin;
             for k in 0..3 {
                 o = plus(o, mul(axes[k], (cell[k] - self.min[k]) as f64))

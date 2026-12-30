@@ -21,8 +21,16 @@ const GEOMETRY: &[&str] = &[
     "tolerance",
 ];
 const BUILDING: &[&str] = &["target", "floors", "faces"];
-const FLOOR: &[&str] = &["id", "height", "outline", "voids", "boundaries", "spaces"];
-const WALL: &[&str] = &["id", "construction", "edges", "openings"];
+const FLOOR: &[&str] = &[
+    "id",
+    "height",
+    "outline",
+    "voids",
+    "boundaries",
+    "spaces",
+    "block",
+];
+const WALL: &[&str] = &["id", "construction", "edges", "openings", "block"];
 const OPENING: &[&str] = &["at", "width", "height", "sill"];
 const SPACE: &[&str] = &["id", "function", "seed", "room"];
 const CURVE: &[&str] = &[
@@ -35,7 +43,7 @@ const CURVE: &[&str] = &[
     "turns",
     "plan_only",
 ];
-const PATH: &[&str] = &["id", "role", "edges", "closed", "smooth_at"];
+const PATH: &[&str] = &["id", "role", "block", "edges", "closed", "smooth_at"];
 
 fn hint<'a>(name: &str, keys: impl Iterator<Item = &'a str>) -> Option<&'a str> {
     // 容许 camelCase、下划线、大小写和相邻字母对调的诊断，但绝不替换原始键。
@@ -106,6 +114,7 @@ impl Check {
                     | "voids"
                     | "spaces"
                     | "plan_only"
+                    | "block"
                     | "sill"
             ) {
                 return Err(format!(

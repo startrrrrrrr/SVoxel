@@ -7,7 +7,12 @@
 
 # Per-task inputs, state and generated files
 /.svoxel/
+# Installed mods stay local. Never publish a user modpack with the source.
+mods/
+*.jar
 /output/
+/workspace/
+/建筑库/
 /run/
 /规划图.svg
 /design.json

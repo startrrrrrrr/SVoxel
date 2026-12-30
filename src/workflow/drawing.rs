@@ -17,7 +17,7 @@ impl Drawing {
     pub fn submit(root: &Path) -> Result<Self> {
         let path = root.join(NAME);
         if !output::plain_path(&path, false).map_err(|e| e.to_string())? {
-            return Err("请先在程序旁绘制并核对 规划图.svg，再执行 --drawing".into());
+            return Err("请先在任务目录绘制并核对 规划图.svg，再执行 --drawing".into());
         }
         let text = read(&path, 4 << 20)?;
         validate(&text).map_err(|e| format!("规划图.svg 未接收，{e}"))?;

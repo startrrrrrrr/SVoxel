@@ -9,6 +9,7 @@ type Tiles = BTreeSet<Tile>;
 pub struct Floor {
     pub(crate) id: String,
     pub(crate) height: i32,
+    block: Option<crate::Block>,
     outline: Vec<String>,
     #[serde(default)]
     voids: Vec<Vec<String>>,
@@ -42,6 +43,7 @@ struct Boundary {
     id: String,
     edges: Vec<String>,
     construction: Construction,
+    block: Option<crate::Block>,
     #[serde(default)]
     openings: Vec<Opening>,
 }
@@ -85,7 +87,7 @@ pub struct Divider {
 pub struct Fill {
     pub(crate) level: String,
     pub(crate) part: String,
-    pub(crate) block: &'static str,
+    pub(crate) block: String,
     pub(crate) cells: Vec<Cell>,
 }
 
@@ -195,9 +197,9 @@ impl Lines<'_> {
     }
 }
 
-fn bounds(pts: impl Iterator<Item = Tile>) -> (Tile, Tile) {
-    pts.fold(([i32::MAX; 2], [i32::MIN; 2]), |(mut lo, mut hi), p| {
-        for i in 0..2 {
+fn bounds<const N: usize>(pts: impl Iterator<Item = [i32; N]>) -> ([i32; N], [i32; N]) {
+    pts.fold(([i32::MAX; N], [i32::MIN; N]), |(mut lo, mut hi), p| {
+        for i in 0..N {
             lo[i] = lo[i].min(p[i]);
             hi[i] = hi[i].max(p[i]);
         }
@@ -211,16 +213,21 @@ struct Infill<'a> {
     fills: Vec<Fill>,
 }
 impl Infill<'_> {
-    fn add(&mut self, level: &str, part: &str, role: &str, points: impl Iterator<Item = Cell>) {
+    fn add(
+        &mut self,
+        level: &str,
+        part: &str,
+        color: frame::Swatch,
+        points: impl Iterator<Item = Cell>,
+    ) {
         if !self.enabled {
             return;
         }
-        let color = frame::swatch(role);
         let mut cells = Vec::new();
         for p in points {
             // 主体已有梁柱和梯段优先，同一格只能属于一份填充记录。
             if let std::collections::btree_map::Entry::Vacant(e) = self.model.blocks.entry(p) {
-                e.insert(color);
+                e.insert(color.clone());
                 cells.push(p);
             }
         }
@@ -228,7 +235,7 @@ impl Infill<'_> {
             self.fills.push(Fill {
                 level: level.into(),
                 part: part.into(),
-                block: color.0,
+                block: color.0.to_string(),
                 cells,
             });
         }
@@ -251,7 +258,7 @@ fn divide(f: &Floor, lines: &mut Lines, build: &mut Infill) -> Result<(Level, Ve
     build.add(
         &f.id,
         "slab",
-        "floor",
+        frame::material(f.block.as_ref(), "floor"),
         free.iter().chain(outline.iter()).map(|&[x, z]| [x, y, z]),
     );
     let mut dividers = Vec::new();
@@ -261,6 +268,9 @@ fn divide(f: &Floor, lines: &mut Lines, build: &mut Infill) -> Result<(Level, Ve
             b.construction,
             Construction::Exterior | Construction::Partition
         );
+        if !wall && b.block.is_some() {
+            return Err(format!("分界 {} 不生成实体墙，无法指定 block", b.id));
+        }
         let mut openings = BTreeSet::new();
         for p in &line {
             free.remove(p);
@@ -301,7 +311,12 @@ fn divide(f: &Floor, lines: &mut Lines, build: &mut Infill) -> Result<(Level, Ve
             let volume = line
                 .iter()
                 .flat_map(|&[x, z]| (1..f.height).map(move |d| [x, y + d, z]));
-            build.add(&f.id, &b.id, role, volume.filter(|p| !openings.contains(p)));
+            build.add(
+                &f.id,
+                &b.id,
+                frame::material(b.block.as_ref(), role),
+                volume.filter(|p| !openings.contains(p)),
+            );
         }
         dividers.push(Divider {
             id: b.id.clone(),
@@ -385,6 +400,11 @@ pub(super) fn construct(
     enabled: bool,
     draw_sheet: bool,
 ) -> Result<(Vec<Level>, Vec<Fill>, String)> {
+    // 无楼层时不建分区索引，也不复制主体格点。旧线框允许省略曲线 id，
+    // 测量使用已生成的边名；独立曲面仍由后续 surface::apply 处理。
+    if floors.is_empty() {
+        return Ok((Vec::new(), Vec::new(), String::new()));
+    }
     let mut lines = Lines {
         spec,
         grid,
@@ -392,7 +412,7 @@ pub(super) fn construct(
             .curves
             .iter()
             .enumerate()
-            .map(|(i, c)| (c.id.as_deref().unwrap(), i))
+            .filter_map(|(i, c)| c.id.as_deref().map(|id| (id, i)))
             .collect(),
         cache: spec
             .curves
@@ -446,11 +466,9 @@ pub(super) fn finish(levels: &mut [Level], m: &mut Model) -> Result<()> {
     }
     if m.block_count != m.blocks.len() {
         m.block_count = m.blocks.len();
-        for i in 0..3 {
-            let axis = || m.blocks.keys().map(|p| p[i]);
-            m.min[i] = axis().min().unwrap();
-            m.size[i] = (axis().max().unwrap() - m.min[i] + 1) as usize;
-        }
+        let (min, max) = bounds(m.blocks.keys().copied());
+        m.min = min;
+        m.size = std::array::from_fn(|i| (max[i] - min[i] + 1) as usize);
         if m.size.iter().any(|n| *n > 32767) || m.size.iter().product::<usize>() > MAX_VOLUME {
             return Err("实体化超出投影尺寸或总体积预算".into());
         }

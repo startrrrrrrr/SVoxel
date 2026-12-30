@@ -1,10 +1,18 @@
-//! 颜色索引只用于绘图。没有标注的线、未知用途和共边都可以绘制。
+//! 线框和填充共用方块状态，缺省时保留结构角色的颜色。
 use crate::spec::Spec;
 use std::collections::BTreeMap;
 
-pub(crate) type Swatch = (&'static str, [u8; 3]);
+pub(crate) type Swatch = (std::sync::Arc<str>, [u8; 3]);
 
 pub(crate) fn swatch(role: &str) -> Swatch {
+    let (name, rgb) = default_color(role);
+    (name.into(), rgb)
+}
+pub(crate) fn material(block: Option<&crate::Block>, role: &str) -> Swatch {
+    block.map_or_else(|| swatch(role), |v| v.0.clone())
+}
+
+pub(crate) fn default_color(role: &str) -> (&'static str, [u8; 3]) {
     match role {
         "foundation" => ("minecraft:gray_concrete", [82, 88, 93]),
         "floor" => ("minecraft:light_gray_concrete", [167, 169, 161]),
@@ -19,14 +27,14 @@ pub(crate) fn swatch(role: &str) -> Swatch {
     }
 }
 
-// 路径只说明哪些边使用哪种颜色。交叉或共用时采用最先给出的颜色。
+// 交叉或共用时保留首先分配的方块。
 pub(crate) fn styles(spec: &Spec) -> BTreeMap<&str, (Swatch, usize, usize)> {
     let mut map = BTreeMap::new();
     for path in &spec.paths {
-        let color = swatch(&path.role);
+        let color = material(path.block.as_ref(), &path.role);
         for name in &path.edges {
             let id = name.strip_prefix('-').unwrap_or(name);
-            let (_, n, rev) = map.entry(id).or_insert((color, 0, 0));
+            let (_, n, rev) = map.entry(id).or_insert_with(|| (color.clone(), 0, 0));
             *n += 1;
             *rev += usize::from(name.starts_with('-'));
         }

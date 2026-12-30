@@ -159,7 +159,7 @@ fn shortest_and_widest_route_differ_and_dividers_can_disconnect() {
     let mut m = ground();
     let block = crate::frame::swatch("floor");
     for z in [0, 2, 3, 6] {
-        m.blocks.insert([3, 2, z], block);
+        m.blocks.insert([3, 2, z], block.clone());
     }
     let a = routes(&m, 1, 0);
     assert_eq!(a["components"], 1);
@@ -169,7 +169,7 @@ fn shortest_and_widest_route_differ_and_dividers_can_disconnect() {
     let b = routes(&m, 2, 0);
     assert_eq!(b["shortest"]["steps"], 10);
     for z in [1, 4, 5] {
-        m.blocks.insert([3, 2, z], block);
+        m.blocks.insert([3, 2, z], block.clone());
     }
     let c = routes(&m, 1, 0);
     assert_eq!(c["components"], 2);
@@ -180,12 +180,12 @@ fn stairs_require_headroom_on_lower_side_and_no_floating_steps() {
     let mut m = ground();
     let block = crate::frame::swatch("floor");
     for z in 0..=6 {
-        m.blocks.insert([3, 1, z], block);
+        m.blocks.insert([3, 1, z], block.clone());
     }
     assert_eq!(routes(&m, 1, 0)["reachable"], false);
     assert_eq!(routes(&m, 1, 1)["reachable"], true);
     for z in 0..=6 {
-        m.blocks.insert([2, 3, z], block);
+        m.blocks.insert([2, 3, z], block.clone());
     }
     assert_eq!(routes(&m, 1, 1)["reachable"], false);
     for z in 0..=6 {

@@ -145,12 +145,20 @@ fn read_blocks(bytes: Vec<u8>, size: [usize; 3], min: Cell) -> BTreeMap<Cell, St
     }
     assert_eq!(palette[&0], "minecraft:air");
     tag(s, 7, "Data");
-    assert_eq!(int(s) as usize, w * h * l);
+    let data_len = int(s) as usize;
+    let start = s.len();
     let mut seen = BTreeMap::new();
     for y in 0..h {
         for z in 0..l {
             for x in 0..w {
-                let id = read::<1>(s)[0] as i32;
+                let mut id = 0i32;
+                for shift in [0, 7, 14, 21, 28] {
+                    let byte = read::<1>(s)[0];
+                    id |= i32::from(byte & 127) << shift;
+                    if byte < 128 {
+                        break;
+                    }
+                }
                 if id != 0 {
                     let world: Cell = [
                         offset[0] + x as i32,
@@ -162,6 +170,7 @@ fn read_blocks(bytes: Vec<u8>, size: [usize; 3], min: Cell) -> BTreeMap<Cell, St
             }
         }
     }
+    assert_eq!(start - s.len(), data_len);
     tag(s, 9, "BlockEntities");
     assert_eq!(read::<1>(s), [10]);
     assert_eq!(int(s), 0);
@@ -230,4 +239,206 @@ fn faces_require_two_reviews_and_export_the_previously_reviewed_blocks() {
         assert_eq!(map, expected);
         assert_eq!(map.len(), audit["block_count"].as_u64().unwrap() as usize);
     }
+}
+
+#[test]
+fn sponge_palette_indices_larger_than_one_byte_roundtrip() {
+    use serde_json::{json, Value};
+    let registry: Value = serde_json::from_str(include_str!("../data/blocks-1.21.1.json")).unwrap();
+    let mut input = json!({"schema":"svoxel.frame.v1","points":{},"curves":[],"paths":[]});
+    let names: Vec<_> = registry
+        .as_object()
+        .unwrap()
+        .iter()
+        .filter(|(id, v)| {
+            v.as_object().unwrap().is_empty()
+                && !id.contains("air")
+                && !id.contains("void")
+                && !id.ends_with(":light")
+        })
+        .take(150)
+        .map(|(id, _)| id.clone())
+        .collect();
+    assert_eq!(names.len(), 150);
+    for (i, name) in names.iter().enumerate() {
+        let a = format!("a{i}");
+        let b = format!("b{i}");
+        let e = format!("e{i}");
+        input["points"][&a] = json!([2 * i, 0, 0]);
+        input["points"][&b] = json!([2 * i, 1, 0]);
+        input["curves"]
+            .as_array_mut()
+            .unwrap()
+            .push(json!({"type":"line","id":e,"points":[a,b]}));
+        input["paths"]
+            .as_array_mut()
+            .unwrap()
+            .push(json!({"id":e,"edges":[e],"block":name}));
+    }
+    let text = input.to_string();
+    let model = build(&parse(&text).unwrap()).unwrap();
+    verify(&model, &text);
+}
+
+#[test]
+fn mod_jar_is_optional_and_mod_ids_reach_the_schematic() {
+    use serde_json::{json, Value};
+    use std::io::Write;
+    use zip::write::SimpleFileOptions;
+    let j = Job::new();
+    let mods = j.0.join("mods");
+    let tool = |args: &[&str]| {
+        std::process::Command::new(j.0.join("SVoxel.exe"))
+            .args(args)
+            .output()
+            .unwrap()
+    };
+    let list =
+        || serde_json::from_slice::<Value>(&tool(&["--blocks", "testwood:"]).stdout).unwrap();
+    assert_eq!(list()["matches"], 0);
+    assert_eq!(list()["mod_namespaces"], json!({}));
+    j.start();
+    assert!(mods.is_dir());
+    let file = mods.join("示例材质.jar");
+    let mut zip = zip::ZipWriter::new(std::fs::File::create(&file).unwrap());
+    let mut texture = vec![];
+    {
+        let mut png = png::Encoder::new(&mut texture, 1, 1);
+        png.set_color(png::ColorType::Rgb);
+        png.write_header()
+            .unwrap()
+            .write_image_data(&[32, 88, 120])
+            .unwrap();
+    }
+    for (filename,bytes)in [
+      ("assets/testwood/blockstates/beams/oak.json",br#"{"variants":{"axis=x":{"model":"testwood:block/beam"},"axis=z":{"model":"testwood:block/beam"}}}"#.as_slice()),
+      ("assets/testwood/models/block/beam.json",br#"{"parent":"testwood:block/base","textures":{"wood":"testwood:block/plank"}}"#),
+      ("assets/testwood/models/block/base.json",br##"{"textures":{"all":"#wood"}}"##),
+      ("assets/testwood/textures/block/plank.png",texture.as_slice()),
+      ("assets/testwood/blockstates/fence.json",br#"{"multipart":[{"when":{"OR":[{"north":"true"},{"north":"false"}]},"apply":{"model":"testwood:block/beam"}}]}"#),
+      ("assets/testwood/blockstates/broken.json",b"not json"),
+      ("assets/minecraft/blockstates/oak_log.json",b"invalid overwrite"),
+      ("assets/testwood/textures/block/not_a_block.png",b""),
+      ("resourcepacks/opt/assets/testwood/blockstates/optional.json",b"{}"),
+      ("assets/testwood/blockstates/../outside.json",b"{}"),
+      ("example/Unused.class",b"never run") ] {
+        zip.start_file(filename,SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated)).unwrap();
+        zip.write_all(bytes).unwrap();
+    }
+    drop(zip.finish().unwrap());
+    std::fs::write(mods.join("invalid.jar"), b"bad").unwrap();
+    assert_eq!(list()["matches"], 3);
+    for filter in ["", "minecraft:", "unmatched"] {
+        let index: Value = serde_json::from_slice(&tool(&["--blocks", filter]).stdout).unwrap();
+        assert_eq!(index["mod_namespaces"], json!({"testwood":3}));
+        assert_eq!(index["mod_candidates"], 3);
+        assert!(index["ids"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|id| id.as_str().unwrap().starts_with("minecraft:")));
+    }
+    assert!(!list()["warnings"].as_array().unwrap().is_empty());
+    let id = "testwood:beams/oak[axis=z]";
+    let info: Value = serde_json::from_slice(&tool(&["--block", id]).stdout).unwrap();
+    assert_eq!(info["preview_rgb"], json!([32, 88, 120]));
+    assert!(info["defaults"].is_null());
+    assert!(tool(&["--block", "testwood:fence[north=false]"])
+        .status
+        .success());
+    for bad in [
+        "testwood:broken",
+        "testwood:beams/oak[axis=y]",
+        "testwood:beams/oak[unknown=true]",
+    ] {
+        assert!(!tool(&["--block", bad]).status.success())
+    }
+    assert!(tool(&["--block", "minecraft:oak_log"]).status.success());
+    let d = json!({"schema":"svoxel.frame.v1","points":{"a":[0,0,0],"b":[0,0,3]},
+       "curves":[{"id":"line","type":"line","points":["a","b"]}],"paths":[{"id":"p","edges":["line"],"block":id}]});
+    j.preview(&d.to_string());
+    assert!(j.submit());
+    let map = read_blocks(
+        std::fs::read(j.0.join("output/SVoxel_frame.schem")).unwrap(),
+        [1, 1, 4],
+        [0, 0, 0],
+    );
+    assert_eq!(map[&[0, 0, 2]], id);
+    let manifest = std::fs::read_dir(j.0.join("建筑库"))
+        .unwrap()
+        .next()
+        .unwrap()
+        .unwrap()
+        .path()
+        .join("manifest.json");
+    let m: Value = serde_json::from_slice(&std::fs::read(manifest).unwrap()).unwrap();
+    assert_eq!(m["required_mod_namespaces"], json!(["testwood"]));
+    assert!(j.exec(&["--verify"]));
+    let dup = mods.join("dup.jar");
+    std::fs::copy(&file, &dup).unwrap();
+    assert!(!tool(&["--block", id]).status.success());
+    std::fs::remove_file(dup).unwrap();
+    std::fs::remove_file(file).unwrap();
+    assert!(!tool(&["--block", id]).status.success());
+    assert_eq!(list()["matches"], 0);
+}
+
+#[test]
+fn preview_counts_match_the_merged_schematic_including_axis_states() {
+    use serde_json::{json, Value};
+    let j = Job::new();
+    let mut design: Value =
+        serde_json::from_str(include_str!("../examples/materials/wood.json")).unwrap();
+    design["drawing_id"] = j.drawing();
+    design["session"] = j.read(".svoxel/SVoxel_flow.json")["session"].clone();
+    j.write("design.json", design);
+    assert!(j.exec(&["--plan", "design.json"]));
+    let counts = |args: &[&str]| {
+        let result = std::process::Command::new(j.0.join("SVoxel.exe"))
+            .current_dir(&j.0)
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(
+            result.status.success(),
+            "{}",
+            String::from_utf8_lossy(&result.stderr)
+        );
+        let text = String::from_utf8(result.stdout).unwrap();
+        assert!(text.contains("用料") && text.contains("--review"));
+        let raw = text
+            .lines()
+            .find_map(|line| line.strip_prefix("material_counts = "))
+            .unwrap();
+        let by_block: BTreeMap<String, usize> = serde_json::from_str(raw).unwrap();
+        let g = j.read(".svoxel/SVoxel_flow.geometry.json");
+        assert_eq!(
+            by_block.values().sum::<usize>(),
+            g["block_count"].as_u64().unwrap() as usize
+        );
+        j.write("review.json",json!({"decision":"approve","revision":g["revision"],"reason":"核对当前稿的梁柱轴向和实际格数"}));
+        by_block
+    };
+    let frame = counts(&["--preview"]);
+    for axis in ["x", "y", "z"] {
+        assert!(frame[&format!("minecraft:oak_log[axis={axis}]")] > 0);
+    }
+    assert!(!frame.contains_key("minecraft:stone_bricks"));
+    let solid = counts(&["--review", "review.json"]);
+    assert!(solid["minecraft:stone_bricks"] > 0);
+    assert!(solid["minecraft:dark_oak_planks"] > 0);
+    assert!(!solid.contains_key("minecraft:red_concrete"));
+    assert!(j.submit());
+    assert!(j.exec(&["--verify"]));
+    let audit = j.read("output/SVoxel_frame.audit.json");
+    let map = read_blocks(
+        std::fs::read(j.0.join("output/SVoxel_frame.schem")).unwrap(),
+        serde_json::from_value(audit["size"].clone()).unwrap(),
+        serde_json::from_value(audit["min"].clone()).unwrap(),
+    );
+    let mut exported = BTreeMap::new();
+    for name in map.into_values() {
+        *exported.entry(name).or_insert(0usize) += 1;
+    }
+    assert_eq!(solid, exported);
 }

@@ -33,13 +33,20 @@ fn start_guides_planning_before_geometry_and_resumes_the_current_draft() {
         "6. 结构设计",
         "7. 立面构思",
         "规划图.svg",
-        "8. 几何转译",
-        "9. 预览复核",
+        "8. 方块库检索与材料设计",
+        "--blocks",
+        "mod_namespaces",
+        "--block ",
+        "9. 几何转译",
+        "10. 预览复核",
+        "material_counts",
+        "review.reason",
     ] {
         text = text.split_once(step).expect("开工说明缺少有序步骤").1;
     }
     let next = msg.lines().last().unwrap();
     assert!(next.contains("先比选方案") && next.contains("规划图.svg"));
+    assert!(next.contains("明确要求白模") && next.contains("原版与模组"));
     // 规划图由 AI 绘制，不允许初始化时抢先创建，也不属于三件交付物。
     let drawing = j.0.join("规划图.svg");
     assert!(!drawing.exists());
@@ -47,12 +54,25 @@ fn start_guides_planning_before_geometry_and_resumes_the_current_draft() {
     assert!(!j.exec(&["--drawing"]));
     let diagram = r#"<svg xmlns="http://www.w3.org/2000/svg"><rect width="16" height="8"/></svg>"#;
     fs::write(&drawing, diagram).unwrap();
+    // 首次交图、重复交图、从已有图纸恢复进度都应提醒先查库后建模。
+    for arg in ["--drawing", "--drawing", "--start"] {
+        let out = std::process::Command::new(j.0.join("SVoxel.exe"))
+            .arg(arg)
+            .output()
+            .unwrap();
+        assert!(out.status.success());
+        let response = String::from_utf8(out.stdout).unwrap();
+        let hint = response.lines().find(|s| s.contains("第 8 步，")).unwrap();
+        assert!(hint.contains("明确要求白模") && hint.contains("mod_namespaces"));
+        assert!(hint.find("--blocks").unwrap() < hint.find("--plan").unwrap());
+    }
     j.start();
     assert!(start().lines().last().unwrap().contains("--preview"));
     j.preview(HOUSE);
     let resumed = start();
     let next = resumed.lines().last().unwrap();
     assert!(next.contains("--review") && !next.contains("新任务"));
+    assert!(next.contains("用料") && next.contains("reason"));
     assert!(j.submit());
     assert!(j.exec(&["--verify"]));
     assert_eq!(fs::read_to_string(drawing).unwrap(), diagram);

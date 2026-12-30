@@ -1,5 +1,6 @@
 use super::*;
 use crate::building::{render, Target};
+use crate::frame;
 use serde_json::{json, Value};
 
 const WALL: &str = include_str!("../../examples/surfaces/01_planar.json");
@@ -11,7 +12,7 @@ fn sample(text: &str) -> Value {
     serde_json::from_str(text).unwrap()
 }
 fn solid(d: &Value) -> Result<Model> {
-    render(&d.to_string(), Target::Structure).map(|p| p.0)
+    render(&d.to_string(), Target::Structure, true).map(|p| p.0)
 }
 
 #[test]
@@ -22,7 +23,7 @@ fn every_surface_preserves_the_approved_wire_and_has_unique_fills() {
         (DOME, "revolve"),
         (COONS, "coons"),
     ] {
-        let (wire, _) = render(source, Target::Frame).unwrap();
+        let (wire, _) = render(source, Target::Frame, true).unwrap();
         assert!(wire.building.as_ref().unwrap().fills.is_empty());
         let d = sample(source);
         {
@@ -203,7 +204,10 @@ fn coincident_faces_preserve_first_material_and_count_conflicts() {
     other["block"] = json!("minecraft:yellow_concrete");
     d["faces"].as_array_mut().unwrap().push(other);
     let m = solid(&d).unwrap();
-    assert_eq!(m.blocks[&[2, 3, 0]].0, "minecraft:light_blue_concrete");
+    assert_eq!(
+        m.blocks[&[2, 3, 0]].0.as_ref(),
+        "minecraft:light_blue_concrete"
+    );
     let reports = m.building.unwrap().faces;
     assert_eq!(reports[1].overlap, m.block_count);
     assert_eq!(reports[1].added, 0);

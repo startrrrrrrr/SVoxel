@@ -1,12 +1,36 @@
-# SVoxel 1.1.0
+# SVoxel 1.2.0
 
-SVoxel 从同一份三维点、曲线与分区数据构造 Minecraft 建筑线框及基础实体。设计与复核由外部 AI 完成。程序提供预览和原始几何数据，只按提交顺序和稿件一致性控制交付。
+SVoxel 是一款独立维护的体素建筑工具。设计者或外部 AI 决定建筑形体、空间关系和材料。SVoxel 从同一份三维点、曲线、曲面与分区数据计算几何关系，生成线框、实体和可导入 Minecraft 的投影文件。最终方案由使用者决定。
+
+## 开发与维护
+
+[@startrrrrrrr](https://github.com/startrrrrrrr) 和 [@julianashford647-lan](https://github.com/julianashford647-lan) 共同开发 SVoxel。
+
+项目自行维护设计协议、几何内核、测量接口、方块库和发布版本。后续改进以 SVoxel 的设计数据、实际方块和交付文件为依据。提交涉及协议的变更时，请说明对已有设计、坐标和导出结果的影响。
+
+## 项目沿革与致谢
+
+团队早期基于 [Ouranix](https://github.com/ChthollySeniorious1105/ouranix) 探索 AI 辅助建筑设计。感谢 Ouranix 作者与贡献者在建筑生成、预览和模型导出方面的工作，这些实践帮助我们确定了设计者与几何程序的分工。
+
+本仓库从 SVoxel 1.0.0 的三维点与曲线重构开始记录开发历史。早期实验单独存档。当前构建不依赖 Ouranix 引擎、Studio 或 MCP 服务。历史渊源、外部资料与许可范围见[源码与资源来源说明](PROVENANCE.md)。
+
+SVoxel 是非官方的 Minecraft 兼容工具，未经 Mojang 或 Microsoft 批准，与两家公司均无关联。
 
 ## Windows x64 快速开始
 
-从 GitHub Releases 下载 `svoxel-v1.1.0-win64.zip`，解压后使用 `SVoxel.exe`。目标为 Minecraft Java 1.21.1，输出 Sponge Schematic v3。运行发布包无需安装 Rust。程序本地计算，设计和复核由外部 AI 或操作者负责。
+解压发布包或从源码构建后使用 `SVoxel.exe`。目标为 Minecraft Java 1.21.1，输出 Sponge Schematic v3。运行发布包无需安装 Rust。程序本地计算，设计和复核由外部 AI 或操作者负责。
 
-每个委托单独准备一个可写的文件夹，复制一份干净的 `SVoxel.exe` 到其中。让 AI 在新目录中先运行 `--start` 并按返回的说明工作。下面三条只读命令可以直接在解压目录中执行。
+程序内置 Java 1.21.1 的 1,060 个原版方块 ID。额外模组由使用者放在 `SVoxel.exe` 旁的 `mods/`，程序只读 JAR 里的客户端资源。用 `--blocks` 查找方块，`--block "minecraft:oak_log[axis=y]"` 确认状态。模组资源清单不能证明目标游戏已注册对应方块。预览为代表色，投影写入真实 ID 与状态。
+
+推荐把程序放入可写目录，用一个名称对应一栋建筑。多个委托共用 EXE 和 `mods/`。以下命令初始化“潮汐小屋”。
+
+```powershell
+.\SVoxel.exe --project 潮汐小屋 --start
+```
+
+把规划图和输入文件放入 `workspace/潮汐小屋/`。后续命令都沿用同一个 `--project 潮汐小屋` 前缀，例如 `.\SVoxel.exe --project 潮汐小屋 --drawing`。传入的文件名以任务目录为准。再次开始同名任务会显示进度，已交付任务只允许核对。新委托请使用新名称。
+
+原有单任务命令仍可用。省略 `--project` 时程序所在目录就是任务目录。以下命令只读取版本或帮助。
 
 ```powershell
 .\SVoxel.exe --version
@@ -14,21 +38,30 @@ SVoxel 从同一份三维点、曲线与分区数据构造 Minecraft 建筑线�
 .\SVoxel.exe --measure-help
 ```
 
-先阅读[使用说明](使用说明.md)和[几何测量协议](几何测量.md)。任务开始后，先绘制 `规划图.svg` 并交图，再使用当前任务号和图号填写统一设计。线框经一次批准交付，结构任务还要复核实体。门窗洞口保留为空，当前版本不安装玻璃、门扇，也不生成家具或照明。
+先阅读[使用说明](使用说明.md)和[几何测量协议](几何测量.md)。先绘制并提交 `规划图.svg`。除明确的白模委托外，先查原版和模组方块，按风格选材，再用任务号和图号填写统一设计。线框经一次批准交付，结构任务还要复核实体。门窗洞口保留为空，当前版本不安装玻璃、门扇，也不生成家具或照明。
 
 | 想了解的功能 | 设计样例 | 查询样例 |
 | --- | --- | --- |
+| 指定原木、木板、石砖 | [木构门廊](examples/materials/wood.json) | `--blocks planks` |
 | 出檐距离、角度及宽度覆盖 | [墙与屋檐](examples/measure/eave.json) | [当前稿](examples/measure/query.json) 和 [退回改稿后的对比](examples/measure/compare.json) |
 | 空间分区、开口与可达性 | [两层住宅](examples/space_house.json) | [实体预览后的通行测量](examples/measure/walk.json) |
 | 曲面构造 | [六个曲面示例](examples/surfaces/) | 预览后用 `list` 查询当前对象编号 |
 
 统一设计样例中的 `session` 和 `drawing_id` 是占位符。请在任务目录内编辑副本。`examples` 根目录的 `curves.json`、`eave_17.json`、`house.json` 和 `profiles.json` 为旧线框输入，仅配合显式 `svoxel.frame.v1` 流程使用。[曲线字段参考](curves.schema.json)只说明线框字段。
 
-最终成果位于任务程序旁的 `output`，包含 `SVoxel_frame.schem`、`SVoxel_frame.png` 和 `SVoxel_frame.audit.json`。保留 `规划图.svg` 与 `.svoxel`，方便通过 `.\SVoxel.exe --verify` 核对。最终批准后该任务关闭，其他委托请使用新的程序目录。
+最终成果位于任务目录的 `output`，包含 `SVoxel_frame.schem`、`SVoxel_frame.png` 和 `SVoxel_frame.audit.json`。保留 `规划图.svg` 与 `.svoxel`，方便通过 `.\SVoxel.exe --verify` 核对。命名项目核对时也需保留项目前缀。
+
+## 自动归档和 MAI
+
+最终批准并回读通过后，程序自动生成 `建筑库/项目名__任务号/manifest.json`。每栋建筑都有独立的模型、预览、审计和图纸。目录可整体移动。MAI 可按[建筑归档协议](建筑归档.md)读取所需数据。原始任务、模组 JAR 和历史草稿留在本机。分享建筑前请检查图纸和审计中的需求文字。
 
 ## 统一设计
 
-在独立程序目录运行 `--start`，按[九步建筑构思流程](使用说明.md)先比选方案。AI 在程序旁绘制 `规划图.svg`，把候选草图、选案理由、各层平面、关键剖面和主要立面放在同一张工作图上。图纸核对后执行 `--drawing` 取得 drawing_id，再开始转译。程序核对图纸格式、提交顺序与内容版本，不评价构图。只拿到 EXE 也能用 --start 读取全部说明。
+按任务名运行 `--start`，按[十步建筑构思流程](使用说明.md)先比选方案。AI 在任务目录绘制 `规划图.svg`，把候选草图、选案理由、各层平面、关键剖面和主要立面放在同一张工作图上。图纸核对后执行 `--drawing` 取得 drawing_id，再进入第 8 步选材。程序核对图纸格式、提交顺序与内容版本，不评价构图。只拿到 EXE 也能用 --start 读取全部说明。
+
+只有用户明确要求白模才能跳过方块检索和风格选材。其他任务即使没指定材质，AI 也要主动用 `--blocks` 查看 `mod_namespaces` 和警告，分别检索原版和本地模组，用 `--block` 核对候选及最终状态。根据建筑风格、构件用途和用户限制自主取舍，在 `plan` 中记录依据。没有可用模组时照常选择原版。明确白模时默认统一用白色混凝土。
+
+第 9 步给路径、楼板、实体墙与曲面写明 `block`。第 10 步按预览输出的 `material_counts` 和几何记录逐稿复核，意见写入 `review.reason`。程序统计实际用量，AI 负责风格判断，程序不强制使用模组或为材料搭配评分。
 
 将本次 session、drawing_id、设计意图、主体、空间分界和楼板合写入 design.json，执行 --plan design.json 与不带文件参数的 --preview。可参考[两层样例](examples/space_house.json)。第一次复核决定是否接受主体。对 target 为 structure 的任务，第一次批准自动生成第二稿，复核实体后才正式交付。程序从几何数据生成的 .svoxel/SVoxel_levels.svg 供对照规划图使用，最终审计包含主体边和 building.fills 的填充记录。
 
@@ -66,11 +99,13 @@ src/surface/mesh.rs 沿浮点曲线采样和弧长构面。refine.rs 根据几�
 .\SVoxel.exe --review .\review.json
 ```
 
-每个命令需要上一步的结果。使用说明中有方案、线框和复核意见的格式。同一程序目录只承接一项委托。由用户或受控应用为新任务单独准备干净的程序目录。双击只显示说明，拖入 JSON 只请求预览。approve 才会生成投影，revise 要求返修。重复 --start 仅显示现有进度。批准后永久关闭任务，不能重置或继续，禁止附加其他阶段或衍生物。
+每个命令需要上一步的结果。使用说明中有方案、线框和复核意见的格式。上例省略项目前缀，使用默认单任务目录。双击只显示说明，拖入 JSON 只请求预览。approve 才会生成投影，revise 要求返修。重复 --start 仅显示现有进度。批准后永久关闭任务，不能重置或继续，禁止附加其他阶段或衍生物。
 
-正式输出固定在程序旁的 output，仅有 SVoxel_frame.schem、SVoxel_frame.png、SVoxel_frame.audit.json。原有文件不会被替换。工作快照位于同级 .svoxel。程序不接受 --out。批准时自动回读核对，交付后可用 `.\SVoxel.exe --verify` 根据快照复算原件并检查多出、缺失或变更的文件，不重新写入。外部 AI 的命令执行和文件权限须由宿主管理。
+正式输出固定在任务目录的 output，仅有 SVoxel_frame.schem、SVoxel_frame.png、SVoxel_frame.audit.json。原有文件不会被替换。工作快照位于同级 .svoxel。程序不接受 --out。批准时自动回读核对，交付后可用 `.\SVoxel.exe --verify` 根据快照复算原件并检查多出、缺失或变更的文件，不重新写入。外部 AI 的命令执行和文件权限须由宿主管理。
 
-[字段参考](curves.schema.json)和[几何示例](examples/)用于编写线框。旧线框的路径附注只用于分组和颜色。实体曲面需要按方向连接所引用的路径。工作文件仅用于本地协同与防止串稿，不能认证 AI 身份或证明复核质量。程序不调用在线模型。
+[字段参考](curves.schema.json)和[几何示例](examples/)用于编写线框。旧线框和统一设计都可在路径指定 block。实体曲面需要按方向连接所引用的路径。工作文件仅用于本地协同与防止串稿，不能认证 AI 身份或证明复核质量。程序不调用在线模型。
+
+[方块数据说明](data/README.md)列出内置方块表的来源和范围。[第三方声明](THIRD_PARTY_NOTICES.txt)列出 Windows x64 版所用的依赖及其许可。
 
 ## 从源码编译
 
@@ -82,4 +117,4 @@ cargo test --locked --release
 cargo clippy --locked --all-targets -- -D warnings
 ```
 
-src/main.rs 处理命令行。src/workflow.rs 管理流程并调用内部编码器。src/frame.rs 只提供颜色和引用统计。src/output.rs 负责固定交付目录的检查、成组提交、回读与失败回滚。src/spec.rs、curves.rs、voxel.rs、lib.rs 负责读取和计算几何，preview.rs 和 export.rs 分别负责图像和投影。
+src/main.rs 处理命令行。src/workflow.rs 管理流程并调用内部编码器，src/workflow/handoff.rs 管理命名项目和归档。src/blocks/ 读取方块表、模组资源和预览颜色，src/frame.rs 处理路径选材及引用统计。src/output.rs 负责固定交付目录的检查、成组提交、回读与失败回滚。src/spec.rs、curves.rs、voxel.rs、lib.rs 负责读取和计算几何，preview.rs 和 export.rs 分别负责图像和投影。

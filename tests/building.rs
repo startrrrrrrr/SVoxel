@@ -564,3 +564,37 @@ fn explicit_legacy_preview_never_accepts_floor_or_target_data() {
     }
     assert!(!j.0.join("output").exists());
 }
+
+#[test]
+fn unified_snapshot_is_shared_and_old_snapshots_remain_verifiable() {
+    let (j, d) = init();
+    stage(&j, &d, "frame");
+    let mut old = j.read(STATE);
+    assert!(old["draft"].get("frame").is_none());
+    // 旧版在 plan 和 draft.frame 两处写入了同一份 Source。
+    old["draft"]["frame"] = old["plan"].clone();
+    j.write(STATE, old.clone());
+    review(&j, "approve");
+    let mut solid = j.read(STATE);
+    assert!(solid["draft"].get("frame").is_none());
+    assert!(j.0.join(SVG).is_file());
+    // 同一稿号下，旧版两份正文冲突时不能擅自选取一份并通过复核。
+    solid["draft"]["frame"] = old["plan"].clone();
+    solid["draft"]["frame"]["text"] = json!("{}");
+    j.write(STATE, solid.clone());
+    j.write("review.json", json!({"revision":solid["draft"]["revision"],"decision":"approve","reason":"测试旧快照冲突"}));
+    assert!(!j.submit());
+    assert!(!j.0.join("output").exists());
+    solid["draft"]["frame"] = old["plan"].clone();
+    j.write(STATE, solid);
+    review(&j, "approve");
+    let mut done = j.read(STATE);
+    assert!(done["draft"].get("frame").is_none());
+    // 核验只读，既能读取旧终态，也能脱离已移走的设计原文件。
+    fs::remove_file(j.0.join(PLAN)).unwrap();
+    assert!(j.exec(&["--verify"]));
+    done["draft"]["frame"] = done["plan"].clone();
+    j.write(STATE, done.clone());
+    assert!(j.exec(&["--verify"]));
+    assert_eq!(j.read(STATE), done);
+}

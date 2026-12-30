@@ -1,0 +1,144 @@
+mod common;
+use common::Job;
+use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
+use std::{fs, path::Path};
+
+const STATE: &str = ".svoxel/SVoxel_flow.json";
+const FACTS: &str = ".svoxel/SVoxel_flow.geometry.json";
+const HOUSE: &str = include_str!("../examples/house.json");
+
+fn read(path: impl AsRef<Path>) -> Value {
+    serde_json::from_slice(&fs::read(path).unwrap()).unwrap()
+}
+
+fn verify_archive(path: &Path, root: &Path) -> Value {
+    let m = read(path.join("manifest.json"));
+    assert_eq!(m["schema"], "svoxel.handoff.v1");
+    assert_eq!(m["status"], "verified");
+    let audit = read(path.join(m["files"]["audit"].as_str().unwrap()));
+    assert_eq!(m["svoxel_version"], audit["version"]);
+    assert_eq!(m["revision"], audit["review"]["revision"]);
+    assert_eq!(m["building_id"], audit["design"]["session"]);
+    assert_eq!(m["coordinates"]["schematic_offset"], audit["min"]);
+    assert_eq!(m["coordinates"]["size"], audit["size"]);
+    assert_eq!(m["non_air_blocks"], audit["block_count"]);
+    for p in m["audit_pointers"].as_object().unwrap().values() {
+        assert!(audit.pointer(p.as_str().unwrap()).is_some(), "{p}");
+    }
+    for (key, p) in m["files"].as_object().unwrap() {
+        let rel = p.as_str().unwrap();
+        assert!(!Path::new(rel).is_absolute() && !rel.contains(".."));
+        let bytes = fs::read(path.join(rel)).unwrap();
+        assert_eq!(m["sha256"][key], format!("{:x}", Sha256::digest(&bytes)));
+        if rel.starts_with("output/") {
+            assert_eq!(bytes, fs::read(root.join(rel)).unwrap());
+        }
+    }
+    assert!(!path.join(".svoxel").exists() && !path.join("mods").exists());
+    m
+}
+
+#[test]
+fn shared_installation_keeps_projects_separate_and_only_publishes_after_final_approval() {
+    let j = Job::new();
+    assert!(j.exec(&["--project", "画廊", "--start"]));
+    let other = j.0.join("workspace/画廊");
+    let before = read(other.join(STATE));
+    let run = |args: &[&str]| j.exec(&[&["--project", "海湾_01"][..], args].concat());
+    assert!(run(&["--start"]));
+    assert!(j.0.join("mods").is_dir());
+    let root = j.0.join("workspace/海湾_01");
+    assert!(!root.join("mods").exists());
+    fs::write(root.join("规划图.svg"),r#"<svg xmlns="http://www.w3.org/2000/svg"><rect x="2" y="1" width="18" height="8"/></svg>"#).unwrap();
+    assert!(run(&["--drawing"]));
+    let flow = read(root.join(STATE));
+    let mut d: Value = serde_json::from_str(include_str!("../examples/space_house.json")).unwrap();
+    d["drawing_id"] = flow["drawing"]["id"].clone();
+    d["session"] = flow["session"].clone();
+    let archive = j.0.join(format!(
+        "建筑库/海湾_01__{}",
+        d["session"].as_str().unwrap()
+    ));
+    fs::write(root.join("design.json"), d.to_string()).unwrap();
+    assert!(run(&["--plan", "./design.json"]));
+    assert!(run(&["--preview"]));
+    let approve = || {
+        let r = json!({"decision":"approve","revision":read(root.join(FACTS))["revision"],"reason":"核对批准稿和层间关系"});
+        fs::write(root.join("review.json"), r.to_string()).unwrap();
+        run(&["--review", "review.json"])
+    };
+    assert!(approve());
+    assert!(!archive.exists() && !root.join("output").exists());
+    let query = json!({"queries":[{"op":"list"}],"revision":read(root.join(FACTS))["revision"]});
+    fs::write(root.join("query.json"), query.to_string()).unwrap();
+    let wire = root.join(".svoxel/SVoxel_wire.png");
+    let bytes = fs::read(&wire).unwrap();
+    fs::write(&wire, b"damaged").unwrap();
+    assert!(!approve());
+    assert!(!archive.exists());
+    fs::write(wire, &bytes).unwrap();
+    assert!(approve());
+    let m = verify_archive(&archive, &root);
+    assert_eq!(m["stage"], "structure");
+    assert_eq!(m["name"], "海湾_01");
+    assert_eq!(m["files"].as_object().unwrap().len(), 7);
+    assert_eq!(
+        fs::read(archive.join("drawings/线框图.png")).unwrap(),
+        bytes
+    );
+    let results = read(archive.join("measurements.json"));
+    assert_eq!(results["request"], query);
+    assert_eq!(results["response"]["revision"], m["revision"]);
+    assert!(run(&["--verify"]));
+    assert_eq!(fs::read_dir(j.0.join("建筑库")).unwrap().count(), 1);
+    assert_eq!(read(other.join(STATE)), before);
+    assert!(!j.0.join(STATE).exists() && !j.0.join("output").exists());
+}
+
+#[test]
+fn an_archive_collision_preserves_existing_files_and_rolls_back_approval() {
+    let j = Job::new();
+    j.start();
+    j.preview(HOUSE);
+    let before = j.read(STATE);
+    let archive = j.0.join(format!(
+        "建筑库/建筑__{}",
+        before["session"].as_str().unwrap()
+    ));
+    fs::create_dir_all(&archive).unwrap();
+    let sentinel = archive.join("manifest.json");
+    fs::write(&sentinel, b"previous").unwrap();
+    assert!(!j.submit());
+    assert_eq!(j.read(STATE), before);
+    assert_eq!(fs::read(&sentinel).unwrap(), b"previous");
+    assert_eq!(fs::read_dir(j.0.join("output")).unwrap().count(), 0);
+    fs::rename(&archive, j.0.join("original")).unwrap();
+    j.write(
+        "query.json",
+        json!({"revision":"old","queries":[{"op":"list"}]}),
+    );
+    assert!(j.submit());
+    let m = verify_archive(&archive, &j.0);
+    assert_eq!(m["stage"], "frame");
+    assert_eq!(m["files"].as_object().unwrap().len(), 4);
+    assert!(m["measurements"].is_null());
+    assert!(!archive.join("measurements.json").exists());
+    assert!(j.exec(&["--verify"]));
+}
+
+#[test]
+fn project_and_input_names_cannot_redirect_storage() {
+    let j = Job::new();
+    for name in [
+        "", ".", "..", "../x", "x/y", "x\\y", "D:x", "COM1", "NuL", "lpt²", "-option",
+    ] {
+        assert!(!j.exec(&["--project", name, "--start"]));
+    }
+    assert!(!j.exec(&["--project", "新建", "--verify"]));
+    assert!(!j.0.join("workspace").exists());
+    assert!(j.exec(&["--project", "新建", "--start"]));
+    assert!(!j.exec(&["--project", "新建", "--plan", "../plan.json"]));
+    assert!(!j.exec(&["--project", "新建", "--review", "x:alternate"]));
+    assert!(!j.0.join("建筑库").exists());
+}

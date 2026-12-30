@@ -107,7 +107,12 @@
           },
           "role": {
             "type": "string",
-            "description": "用途标记只影响识别色。可自定义。"
+            "description": "用途标记决定缺省识别色。可自定义。"
+          },
+          "block": {
+            "type": "string",
+            "description": "可选。路径的实际方块 ID，可带方块状态。用 --block 查询。",
+            "examples": ["minecraft:oak_log[axis=y]", "minecraft:spruce_planks"]
           },
           "edges": {
             "type": "array",

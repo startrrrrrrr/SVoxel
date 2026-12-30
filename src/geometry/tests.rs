@@ -7,7 +7,7 @@ use serde_json::{json, Value};
 
 const ROOF: &str = include_str!("../../examples/surfaces/06_parametric_eave.json");
 fn draw(d: &Value) -> crate::Result<crate::Model> {
-    render(&d.to_string(), Target::Frame).map(|v| v.0)
+    render(&d.to_string(), Target::Frame, true).map(|v| v.0)
 }
 fn eave() -> Value {
     let mut d: Value = serde_json::from_str(include_str!("../../examples/eave_17.json")).unwrap();
@@ -81,7 +81,7 @@ fn right_handed_local_axes_directional_offsets_and_reversed_attachment() {
 #[test]
 fn translated_shared_eave_matches_explicit_inputs() {
     let d: Value = serde_json::from_str(ROOF).unwrap();
-    let m = render(ROOF, Target::Structure).unwrap().0;
+    let m = render(ROOF, Target::Structure, true).unwrap().0;
     let p = &m.building.as_ref().unwrap().resolved_points;
     assert_eq!(p["row.1.J"], P(0., 0., 0.));
     assert_eq!(p["row.2.C3"], P(2., 0., 6.));
@@ -105,7 +105,9 @@ fn translated_shared_eave_matches_explicit_inputs() {
             .collect(),
     );
     explicit["paths"] = json!(m.paths);
-    let manual = render(&explicit.to_string(), Target::Structure).unwrap().0;
+    let manual = render(&explicit.to_string(), Target::Structure, true)
+        .unwrap()
+        .0;
     assert_eq!(m.blocks, manual.blocks);
     assert_eq!(m.schematic().unwrap(), manual.schematic().unwrap());
 }
@@ -226,7 +228,7 @@ fn limits_and_instance_name_collisions_are_reported_before_copying() {
 #[test]
 fn parameters_drive_storeys_openings_and_sweep_without_changing_material_ids() {
     let original = include_str!("../../examples/space_house.json");
-    let reference = render(original, Target::Structure).unwrap().0;
+    let reference = render(original, Target::Structure, true).unwrap().0;
     let mut d: Value = serde_json::from_str(original).unwrap();
     let mut n = 0;
     for floor in d["floors"].as_array_mut().unwrap() {
@@ -256,21 +258,56 @@ fn parameters_drive_storeys_openings_and_sweep_without_changing_material_ids() {
     d["parameters"] = json!({"h":6,"opening":3});
     d["points"]["A1"]["offset"][1] = json!("$h");
     assert_eq!(
-        render(&d.to_string(), Target::Structure).unwrap().0.blocks,
+        render(&d.to_string(), Target::Structure, true)
+            .unwrap()
+            .0
+            .blocks,
         reference.blocks
     );
     d["parameters"]["h"] = json!(6.5);
     assert!(draw(&d).unwrap_err().contains("$h"));
     let mut dome: Value =
         serde_json::from_str(include_str!("../../examples/surfaces/03_revolve.json")).unwrap();
-    let full = render(&dome.to_string(), Target::Structure).unwrap().0;
+    let full = render(&dome.to_string(), Target::Structure, true)
+        .unwrap()
+        .0;
     dome["parameters"] = json!({"angle":90});
     dome["faces"][0]["sweep_deg"] = json!("$angle");
     assert!(
-        render(&dome.to_string(), Target::Structure)
+        render(&dome.to_string(), Target::Structure, true)
             .unwrap()
             .0
             .block_count
             < full.block_count
     );
+}
+
+#[test]
+fn skipping_the_sheet_preserves_geometry_materials_and_bounds() {
+    for (src, has_floors) in [
+        (include_str!("../../examples/space_house.json"), true),
+        (
+            include_str!("../../examples/surfaces/03_revolve.json"),
+            false,
+        ),
+    ] {
+        for stage in [Target::Frame, Target::Structure] {
+            let (preview, sheet) = render(src, stage, true).unwrap();
+            let (verified, omitted) = render(src, stage, false).unwrap();
+            assert_eq!(!sheet.is_empty(), has_floors);
+            assert!(omitted.is_empty());
+            assert_eq!(preview.blocks, verified.blocks);
+            assert_eq!(
+                serde_json::to_vec(&preview).unwrap(),
+                serde_json::to_vec(&verified).unwrap()
+            );
+            // 逐轴独立复算，覆盖实体向初始线框以外扩展的情况。
+            for i in 0..3 {
+                let min = verified.blocks.keys().map(|p| p[i]).min().unwrap();
+                let max = verified.blocks.keys().map(|p| p[i]).max().unwrap();
+                assert_eq!(verified.min[i], min);
+                assert_eq!(verified.size[i], (max - min + 1) as usize);
+            }
+        }
+    }
 }

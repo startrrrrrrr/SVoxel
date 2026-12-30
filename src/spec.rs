@@ -6,7 +6,7 @@ fn tolerance() -> f64 {
     1. / 16.
 }
 
-// 只反序列化绘图需要的字段。路径是 AI 的分组和颜色说明，不参与建筑裁定。
+// 只反序列化绘图需要的字段。路径用于分组和选材，不参与建筑裁定。
 #[derive(Debug, Deserialize, Serialize, Clone)]
 pub struct Spec {
     // 接受旧版位置数组的首字段，绘图不依赖版本标签。
@@ -49,6 +49,8 @@ pub struct Curve {
 pub struct PathSpec {
     pub id: String,
     pub role: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub block: Option<crate::Block>,
     pub edges: Vec<String>,
     pub closed: Option<bool>,
     pub smooth_at: Vec<String>,

@@ -133,3 +133,20 @@ fn frame_measurement_cannot_bypass_workflow() {
     assert!(j.submit());
     assert!(j.exec(&["--verify"]));
 }
+
+#[test]
+fn unnamed_legacy_curve_uses_the_same_edge_name_in_measurement() {
+    let j = Job::new();
+    j.start();
+    j.preview(r#"{"schema":"svoxel.frame.v1","points":{"A":[0,2,0],"B":[14,2,0]},"curves":[{"type":"line","points":["A","B"]}]}"#);
+    assert_eq!(j.read(GEO)["edges"][0]["id"], "e1");
+    assert!(j.read(FLOW)["draft"]["frame"]["text"].is_string());
+    let v = read(
+        &j,
+        json!([{"op":"list","prefix":"edge:"},{"op":"describe","object":"edge:e1"}]),
+    );
+    assert_eq!(v["results"][0]["objects"], json!(["edge:e1"]));
+    assert_eq!(v["results"][1]["length"], 14.0);
+    assert!(j.submit());
+    assert!(j.exec(&["--verify"]));
+}
