@@ -8,12 +8,12 @@
 
 **SVoxel helps you design Minecraft buildings with an external AI assistant.** Start with a brief in your own words. Your assistant proposes a layout, draws a plan and selects materials. SVoxel turns the geometry into blocks, measures the result and exports a Sponge v3 schematic. You decide which design to keep. The program runs locally and includes no AI model.
 
-| 双坡海边小屋 · Coastal cottage | 江南临水茶室 · Teahouse | 木构道场 · Training hall |
+| 磁浮列车站 · Maglev station | 江南临水茶室 · Teahouse | 八角场馆 · Octagonal hall |
 | :---: | :---: | :---: |
-| [![青绿色双坡屋顶与木构阳台](docs/images/coast.png)](docs/gallery.md) | [![深色起翘屋面和临水木平台](docs/images/teahouse.png)](docs/gallery.md) | [![陶色大屋面与通长台基](docs/images/hall-a.png)](docs/gallery.md) |
-| 24 × 19 × 22 | 33 × 20 × 25 | 33 × 20 × 27 |
+| [![蓝色拱顶下的站台与白色列车](docs/images/station.png)](docs/images/station-views.png) | [![深色起翘屋面和临水木平台](docs/images/teahouse.png)](docs/gallery.md) | [![金色退台屋面和菱形天窗](docs/images/octagon.png)](docs/images/octagon-views.png) |
+| [47 × 22 × 36 · .schem](docs/models/station.schem) | [33 × 20 × 25 · .schem](docs/models/teahouse.schem) | [37 × 16 × 33 · .schem](docs/models/octagon.schem) |
 
-尺寸按 X × Y × Z（宽 × 高 × 深）计。以上为程序直接输出的代表色预览。前两件来自 1.2.0 开发版，道场由 1.2.0 重放生成。[查看七件作品、线框对照与实际投影](docs/gallery.md)
+尺寸为宽 × 高 × 深，单位为格。车站和场馆来自 1.2.0，茶室来自 1.2.0-dev。点击车站或场馆预览可看六图对照，也可以查看 [11 层办公楼](docs/images/tower-views.png)和[全部 10 份建筑投影](docs/gallery.md)。
 
 ## 设计理念 · Design philosophy
 
