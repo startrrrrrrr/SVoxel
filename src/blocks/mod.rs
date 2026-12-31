@@ -19,20 +19,95 @@ fn vanilla() -> &'static BTreeMap<String, Props> {
     })
 }
 
-fn mods() -> Result<std::sync::MutexGuard<'static, jars::Catalog>> {
-    static MODS: OnceLock<Result<Mutex<jars::Catalog>>> = OnceLock::new();
-    MODS.get_or_init(|| {
-        let exe = std::env::current_exe()
-            .and_then(std::fs::canonicalize)
-            .map_err(|e| e.to_string())?;
-        let root = exe.parent().ok_or("无法定位程序目录")?;
-        jars::Catalog::read(&root.join("mods")).map(Mutex::new)
-    })
-    .as_ref()
-    .map_err(Clone::clone)?
-    .lock()
-    .map_err(|_| "无法读取本次方块索引".into())
+pub fn mods_dir() -> Result<std::path::PathBuf> {
+    let exe = std::env::current_exe()
+        .and_then(std::fs::canonicalize)
+        .map_err(|e| e.to_string())?;
+    let root = exe.parent().ok_or("无法定位程序目录")?.join("mods");
+    crate::output::plain_path(&root, true).map_err(|e| e.to_string())?;
+    Ok(root)
 }
+
+static MODS: OnceLock<Mutex<jars::Catalog>> = OnceLock::new();
+static SCAN: Mutex<()> = Mutex::new(());
+fn index() -> Result<std::sync::MutexGuard<'static, jars::Catalog>> {
+    MODS.get_or_init(Default::default)
+        .lock()
+        .map_err(|_| "无法读取方块索引".into())
+}
+fn mods() -> Result<std::sync::MutexGuard<'static, jars::Catalog>> {
+    if MODS.get().is_none() {
+        refresh_mods(false)?;
+    }
+    let current = index()?;
+    if let Some(error) = &current.fault {
+        return Err(format!("模组目录暂不可用，请重新读取，{error}"));
+    }
+    Ok(current)
+}
+
+pub struct ModReport {
+    pub jars: usize,
+    pub candidates: usize,
+    pub warnings: Vec<String>,
+}
+
+/// 背景扫描时旧目录仍能查询，只有替换索引时短暂持锁。手动刷新可忽略时间戳。
+pub fn refresh_mods(force: bool) -> Result<Option<ModReport>> {
+    refresh(force, false)
+}
+
+/// 目录通知可能重复到达，只解析已变更的归档。显式刷新仍调用 refresh_mods(true)。
+pub fn sync_mods(notified: bool) -> Result<Option<ModReport>> {
+    refresh(false, notified)
+}
+
+fn refresh(force: bool, notified: bool) -> Result<Option<ModReport>> {
+    let _guard = SCAN.lock().map_err(|_| "无法刷新方块索引")?;
+    let result = scan(force, notified);
+    if let Err(error) = &result {
+        // 不能让失效索引参与新修改。原版材料、已保存的方块状态和历史恢复仍可用。
+        index()?.fault = Some(error.clone());
+    }
+    result
+}
+
+fn scan(force: bool, notified: bool) -> Result<Option<ModReport>> {
+    let root = mods_dir()?;
+    let files = jars::Catalog::files(&root)?;
+    let (cached, same) = if !force && MODS.get().is_some() {
+        let old = index()?;
+        let same = old.fault.is_none() && old.files == files && !old.recovered();
+        if !notified && same {
+            return Ok(None);
+        }
+        (old.cache(), same)
+    } else {
+        (BTreeMap::new(), false)
+    };
+    let mut fresh = jars::Catalog::scan(files, &cached);
+    if fresh.files != jars::Catalog::files(&root)? {
+        return Err("模组文件仍在变化，请稍后刷新".into());
+    }
+    if same && fresh.unchanged(&cached) {
+        return Ok(None);
+    }
+    fresh.owners();
+    let summary = ModReport {
+        jars: fresh.sources.values().filter(|&&count| count != 0).count(),
+        candidates: fresh.ids.len(),
+        warnings: fresh.warnings.clone(),
+    };
+    let previous = std::mem::replace(&mut *index()?, fresh);
+    drop(previous);
+    Ok(Some(summary))
+}
+
+pub fn reload_mods() -> Result<()> {
+    refresh_mods(true).map(|_| ())
+}
+
+pub use jars::ModBatch;
 
 fn atom(v: &str) -> bool {
     !v.is_empty()
@@ -71,6 +146,20 @@ fn split(text: &str) -> Result<(&str, State)> {
         ));
     }
     Ok((id, p))
+}
+
+// 只读视口使用投影内的状态。即使没有安装对应的模组也能检查其原始 ID。
+pub(crate) fn display_color(state: &str) -> Result<[u8; 3]> {
+    let (id, props) = split(state)?;
+    if let Some(known) = vanilla().get(id) {
+        validate(id, known, &props)?;
+    } else if !id.starts_with("minecraft:") {
+        // 缺少本地 JAR 或资源属性不全时仍须能打开原稿，不能改写状态。
+        if let Ok(info) = mods().and_then(|mut m| m.inspect(id, &props)) {
+            return Ok(info.preview_rgb);
+        }
+    }
+    Ok(preview::vanilla(id).0)
 }
 
 fn state_id(id: &str, p: &State) -> String {

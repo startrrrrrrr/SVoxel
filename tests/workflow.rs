@@ -40,6 +40,7 @@ fn start_guides_planning_before_geometry_and_resumes_the_current_draft() {
         "9. 几何转译",
         "10. 预览复核",
         "material_counts",
+        "block_edits",
         "review.reason",
     ] {
         text = text.split_once(step).expect("开工说明缺少有序步骤").1;
@@ -144,6 +145,56 @@ fn review_is_bound_to_session_plan_source_image_and_geometry() {
     assert!(j.exec(&["--plan", "plan.json"]));
     assert!(!j.submit());
     assert!(!j.0.join(SCHEM).exists());
+}
+
+#[test]
+fn block_edits_are_revision_bound_and_atomic_and_keep_frames_on_their_lines() {
+    let j = Job::new();
+    j.start();
+    j.preview(r#"{"schema":"svoxel.frame.v1","points":{"a":[0,0,0],"b":[1,0,0]},"curves":[{"type":"line","points":["a","b"]}],"paths":[{"role":"roof","edges":["e1"]}]}"#);
+    let old = j.read("review.json");
+    let valid = json!({"at":[0,0,0],"from":"minecraft:red_concrete","to":"minecraft:air"});
+    let original =
+        || [RECORD, PREVIEW, ".svoxel/SVoxel_flow.json"].map(|n| fs::read(j.0.join(n)).unwrap());
+    let before = original();
+    let attempt = |decision: &str, edits: serde_json::Value| {
+        j.write("review.json",json!({"decision":decision,"reason":"核对线框格","revision":j.read(RECORD)["revision"],"block_edits":edits}));
+        j.submit()
+    };
+    assert!(!attempt("approve", json!([valid])));
+    for edits in [
+        json!([]),
+        json!(null),
+        json!([valid, valid]),
+        json!([valid,{"at":[1,0,0],"from":"minecraft:air","to":"minecraft:stone"}]),
+        json!([valid,{"at":[1,0,0],"from":"minecraft:red_concrete","to":"minecraft:oak_log[axis=q]"}]),
+        json!([valid,{"at":[1,0,0],"from":"minecraft:red_concrete","to":"minecraft:air"}]),
+        json!([{"at":[1,0,1],"from":"minecraft:air","to":"minecraft:glass"}]),
+        json!([{"at":[0,0,0],"from":"minecraft:red_concrete","to":"minecraft:red_concrete"}]),
+        json!([{"at":[0,0,0],"from":"minecraft:red_concrete","to":"minecraft:stone","extra":0}]),
+        json!([{"at":[0.5,0,0],"from":"minecraft:red_concrete","to":"minecraft:air"}]),
+        json!([{"at":[i32::MIN,0,0],"from":"minecraft:air","to":"minecraft:stone"}]),
+        json!(vec![valid.clone(); 33]),
+    ] {
+        assert!(!attempt("revise", edits));
+        assert_eq!(original(), before);
+    }
+    assert!(attempt("revise", json!([valid])));
+    assert_eq!(j.read(RECORD)["min"], json!([1, 0, 0]));
+    j.write("review.json", old);
+    assert!(!j.submit());
+    assert!(attempt(
+        "revise",
+        json!([{"at":[0,0,0],"from":"minecraft:air","to":"minecraft:stone"}])
+    ));
+    assert_eq!(j.read(RECORD)["block_count"], 2);
+    assert!(!j.0.join(SCHEM).exists());
+    j.write(
+        "review.json",
+        json!({"decision":"approve","reason":"已重审","revision":j.read(RECORD)["revision"]}),
+    );
+    assert!(j.submit() && j.exec(&["--verify"]));
+    assert!(!attempt("revise", json!([valid])));
 }
 
 #[test]

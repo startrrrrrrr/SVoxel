@@ -193,6 +193,60 @@ fn two_approvals_one_design_no_unreviewed_export() {
 }
 
 #[test]
+fn approved_wire_revisions_follow_the_frame_but_never_a_different_design() {
+    let (j, mut d) = init();
+    let mut bad = d.clone();
+    bad["block_edits"] = json!([{"at":[1,1,1],"from":"minecraft:air","to":"minecraft:stone"}]);
+    j.write(PLAN, bad);
+    assert!(!j.exec(&["--plan", PLAN]));
+    let wire = stage(&j, &d, "frame");
+    let revise = |edits: Value| {
+        j.write("review.json",json!({"revision":j.read(FACTS)["revision"],"decision":"revise","reason":"按图调整单格","block_edits":edits}));
+        assert!(j.submit());
+    };
+    revise(json!([
+        {"at":[0,1,0],"from":"minecraft:brown_concrete","to":"minecraft:oak_log[axis=z]"},
+        {"at":[0,2,0],"from":"minecraft:brown_concrete","to":"minecraft:air"}
+    ]));
+    let edited = j.read(FACTS);
+    assert_eq!(wire["edges"], edited["edges"]);
+    assert_eq!(edited["block_revisions"][0]["stage"], "frame");
+    review(&j, "approve");
+    assert_eq!(j.read(".svoxel/SVoxel_wire.geometry.json"), edited);
+    assert_eq!(
+        j.read(FACTS)["frame_review"]["revision"],
+        edited["revision"]
+    );
+    revise(json!([{"at":[0,1,0],"from":"minecraft:oak_log[axis=z]","to":"minecraft:stone"}]));
+    assert_eq!(j.read(FACTS)["block_revisions"][1]["stage"], "structure");
+    assert_eq!(
+        stage(&j, &d, "structure")["block_revisions"]
+            .as_array()
+            .unwrap()
+            .len(),
+        2
+    );
+    d["points"]["mn0"]["t"] = json!(0.625);
+    d["points"]["ms0"]["t"] = json!(0.375);
+    let moved = stage(&j, &d, "structure");
+    assert_eq!(moved["block_revisions"], edited["block_revisions"]);
+    // 新的结构稿仍可对已批准的线框格继续返修。被删除的格子不会被墙体补回。
+    revise(json!([
+        {"at":[0,1,0],"from":"minecraft:oak_log[axis=z]","to":"minecraft:stone"},
+        {"at":[0,2,0],"from":"minecraft:air","to":"minecraft:glass"}
+    ]));
+    review(&j, "revise");
+    assert_eq!(
+        stage(&j, &d, "structure")["block_revisions"],
+        edited["block_revisions"]
+    );
+    d["paths"][0]["block"] = json!("minecraft:birch_log");
+    let changed = stage(&j, &d, "frame");
+    assert!(changed.get("block_revisions").is_none());
+    assert!(changed.get("frame_review").is_none());
+}
+
+#[test]
 fn moving_partition_keeps_frame_moving_shared_control_reopens_it() {
     let (j, mut d) = init();
     let a = stage(&j, &d, "frame");

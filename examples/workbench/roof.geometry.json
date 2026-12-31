@@ -1,0 +1,139 @@
+{
+  "box": {
+    "min": [
+      -1,
+      12,
+      -1
+    ],
+    "max": [
+      25,
+      18,
+      20
+    ]
+  },
+  "geometry": {
+    "points": {
+      "a0": [
+        -1,
+        12,
+        -1
+      ],
+      "a1": [
+        5,
+        12,
+        -1
+      ],
+      "a2": [
+        12,
+        18,
+        -1
+      ],
+      "a3": [
+        19,
+        12,
+        -1
+      ],
+      "a4": [
+        25,
+        12,
+        -1
+      ],
+      "b0": [
+        -1,
+        12,
+        20
+      ],
+      "b1": [
+        5,
+        12,
+        20
+      ],
+      "b2": [
+        12,
+        18,
+        20
+      ],
+      "b3": [
+        19,
+        12,
+        20
+      ],
+      "b4": [
+        25,
+        12,
+        20
+      ]
+    },
+    "curves": [
+      {
+        "id": "a",
+        "type": "catmull_rom",
+        "points": [
+          "a0",
+          "a1",
+          "a2",
+          "a3",
+          "a4"
+        ]
+      },
+      {
+        "id": "b",
+        "type": "catmull_rom",
+        "points": [
+          "b0",
+          "b1",
+          "b2",
+          "b3",
+          "b4"
+        ]
+      }
+    ],
+    "paths": [
+      {
+        "id": "raila",
+        "edges": [
+          "a"
+        ],
+        "block": "minecraft:dark_prismarine"
+      },
+      {
+        "id": "railb",
+        "edges": [
+          "b"
+        ],
+        "block": "minecraft:dark_prismarine"
+      }
+    ],
+    "faces": [
+      {
+        "id": "roof",
+        "type": "ruled",
+        "v0": "raila",
+        "v1": "railb",
+        "block": "minecraft:dark_prismarine"
+      }
+    ]
+  },
+  "clear": [
+    {
+      "box": {
+        "min": [
+          -1,
+          12,
+          -1
+        ],
+        "max": [
+          25,
+          12,
+          20
+        ]
+      },
+      "states": [
+        "minecraft:light_gray_concrete",
+        "minecraft:red_concrete",
+        "minecraft:white_concrete",
+        "minecraft:brown_concrete"
+      ]
+    }
+  ]
+}

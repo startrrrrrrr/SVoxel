@@ -84,6 +84,7 @@ fn hint<'a>(name: &str, keys: impl Iterator<Item = &'a str>) -> Option<&'a str> 
 #[derive(Default)]
 struct Check {
     warnings: usize,
+    local: bool,
 }
 
 impl Check {
@@ -92,6 +93,11 @@ impl Check {
             return Ok(());
         };
         for name in obj.keys() {
+            if matches!(name.as_str(), "block_edits" | "block_revisions") {
+                return Err(
+                    "单格修改只能在复核时随 revise 提交 block_edits，不能写入设计或线框。".into(),
+                );
+            }
             if allowed.iter().any(|keys| keys.contains(&name.as_str())) {
                 continue;
             }
@@ -100,9 +106,19 @@ impl Check {
             } else {
                 format!("{path}.{name}")
             };
+            if self.local && matches!(name.as_str(), "material" | "block" | "blocks") {
+                return Err(format!(
+                    "局部几何字段 {full} 无效，曲线材料请写在 paths[i].block 并用 edges 引用曲线，曲面材料写在 faces[i].block。"
+                ));
+            }
             if let Some(correct) = hint(name, allowed.iter().flat_map(|k| k.iter().copied())) {
                 return Err(format!(
                     "关键字段 {full} 未识别，是否要写 {correct}？请核对原意后重交，不会自动改写。"
+                ));
+            }
+            if self.local {
+                return Err(format!(
+                    "局部几何不支持字段 {full}，请删除或按构件协议更正。"
                 ));
             }
             if matches!(
@@ -132,7 +148,11 @@ impl Check {
     fn geometry(&mut self, value: &Value) -> Result<()> {
         for (kind, fields) in [("curves", CURVE), ("paths", PATH)] {
             for (i, entry) in items(&value[kind]) {
-                self.fields(entry, &format!("{kind}[{i}]"), &[fields])?;
+                let path = format!("{kind}[{i}]");
+                if self.local && !entry.is_object() {
+                    return Err(format!("局部几何 {path} 应为对象"));
+                }
+                self.fields(entry, &path, &[fields])?;
             }
         }
         for (i, floor) in items(&value["floors"]) {
@@ -155,6 +175,21 @@ impl Check {
 
 fn items(v: &Value) -> impl Iterator<Item = (usize, &Value)> {
     v.as_array().into_iter().flatten().enumerate()
+}
+
+// 工作台没有生产端的终端提示通道。只对局部构件严格拒绝会被忽略的字段，
+// 不做审美判断，也不改写输入。之后仍由几何内核读取原文，保留重名检查。
+pub(crate) fn check_local(input: &str) -> Result<()> {
+    let value: Value = serde_json::from_str(input).map_err(|e| format!("局部几何格式有误，{e}"))?;
+    if !value.is_object() {
+        return Err("局部几何应为对象".into());
+    }
+    let mut check = Check {
+        local: true,
+        warnings: 0,
+    };
+    check.fields(&value, "geometry", &[GEOMETRY, &["faces"]])?;
+    check.geometry(&value)
 }
 
 // 仅检查本次提交，不把 Value 重新序列化给几何解析器，保留原有重名点诊断。

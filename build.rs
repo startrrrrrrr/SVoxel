@@ -1,8 +1,10 @@
 // Keep the Windows Explorer version in sync with the CLI and the audit file.
 use std::{env, fs, io, path::PathBuf, process::Command};
+mod build_icon;
 
 fn main() -> io::Result<()> {
     println!("cargo:rerun-if-changed=build.rs");
+    println!("cargo:rerun-if-changed=build_icon.rs");
     println!("cargo:rerun-if-changed=Cargo.toml");
     println!("cargo:rerun-if-env-changed=RC");
     if env::var("TARGET").as_deref() != Ok("x86_64-pc-windows-msvc") || !cfg!(windows) {
@@ -17,8 +19,10 @@ fn main() -> io::Result<()> {
         env!("CARGO_PKG_VERSION_MINOR"),
         env!("CARGO_PKG_VERSION_PATCH")
     );
+    build_icon::write(&out)?;
     let contents = format!(
-        r#"1 VERSIONINFO
+        r#"101 ICON "voxel.ico"
+1 VERSIONINFO
 FILEVERSION {numbers}
 PRODUCTVERSION {numbers}
 FILEOS 0x40004L

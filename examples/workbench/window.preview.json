@@ -1,0 +1,28 @@
+{
+  "op": "preview",
+  "request_id": "demo-west-window-001",
+  "base_rev": 0,
+  "box": {
+    "min": [
+      0,
+      2,
+      11
+    ],
+    "max": [
+      0,
+      2,
+      11
+    ]
+  },
+  "edits": [
+    {
+      "at": [
+        0,
+        2,
+        11
+      ],
+      "before": "minecraft:air",
+      "after": "minecraft:glass"
+    }
+  ]
+}

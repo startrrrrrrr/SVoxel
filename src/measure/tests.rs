@@ -5,7 +5,7 @@ const WALL: &str = include_str!("../../examples/surfaces/01_planar.json");
 const HOUSE: &str = include_str!("../../examples/space_house.json");
 fn call(text: &str, solid: bool, queries: Value, previous: Option<&Snapshot>) -> Value {
     let data = json!({"revision":"r2","queries":queries}).to_string();
-    let s = run(&data, "r2", text, true, solid, previous).unwrap();
+    let s = run(&data, "r2", text, true, solid, &[], previous).unwrap();
     serde_json::from_str::<Value>(&s).unwrap()["results"].clone()
 }
 fn old(s: &str, solid: bool) -> Snapshot {
@@ -14,6 +14,7 @@ fn old(s: &str, solid: bool) -> Snapshot {
         text: s.into(),
         unified: true,
         solid,
+        block_revisions: vec![],
     }
 }
 fn near(v: &Value, n: f64) {
@@ -57,7 +58,7 @@ fn fractional_overhang_has_plane_normal_offsets_coverage_and_two_distinct_angles
 }
 #[test]
 fn a_hole_removes_area_and_does_not_intersect_a_passing_ray() {
-    let scene = Scene::new(WALL, true, false).unwrap();
+    let scene = Scene::new(WALL, true, false, &[]).unwrap();
     let w = scene.get("face:wall_face").unwrap();
     near(&w.describe(None).unwrap()["area"], 162.);
     let through = segment(P(8., 6., -1.), P(8., 6., 1.));
@@ -145,7 +146,7 @@ fn routes(m: &crate::Model, w: u32, step: u32) -> Value {
     walk.run(m).unwrap()
 }
 fn ground() -> crate::Model {
-    let mut m = Scene::new(EAVE, true, false).unwrap().model;
+    let mut m = Scene::new(EAVE, true, false, &[]).unwrap().model;
     m.blocks.clear();
     for x in 0..=7 {
         for z in 0..=6 {

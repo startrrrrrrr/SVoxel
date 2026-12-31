@@ -1,10 +1,11 @@
 mod drawing;
 mod handoff;
 mod keywords;
+pub(crate) use keywords::check_local;
 use crate::building::{self, Target};
 use drawing::Drawing;
 // 任务目录保存设计快照和阶段意见。空间取舍由外部设计者复核。
-use crate::{build, output, parse, Model, Result};
+use crate::{build, edits, output, parse, Model, Result};
 use serde::{Deserialize, Serialize};
 use std::{
     fs, io,
@@ -18,7 +19,7 @@ const STATE: &str = "SVoxel_flow.json";
 const PREVIEW: &str = "SVoxel_flow.png";
 const GEOMETRY: &str = "SVoxel_flow.geometry.json";
 const DESIGN_NEXT: &str = "第 8 步，除用户明确要求白模外，先用 --blocks 查原版和 mod_namespaces 中的模组，用 --block 核对候选和最终状态。按风格自主选材，在 plan 中记录候选与取舍。第 9 步，按图转译，写明各构件 block、本次 session 和 drawing_id，再执行 --plan design.json。";
-const REVIEW_NEXT: &str = "请对照规划图.svg、预览和实际格点核对空间、用料与方向，白模核对统一用料。在 reason 中写明本稿实测结果，再执行 --review。";
+const REVIEW_NEXT: &str = "请对照规划图.svg、预览和实际格点核对空间、用料与方向，白模核对统一用料。局部修补用 --measure 的 cell 查询原状态，再用 revise 和 block_edits 提交单格修改，新稿须复核。在 reason 中写明本稿实测结果，再执行 --review。";
 
 pub enum Action {
     Start,
@@ -49,14 +50,21 @@ enum Decision {
 }
 
 #[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 struct Review {
     revision: String,
     decision: Decision,
     reason: String,
+    #[serde(
+        default,
+        deserialize_with = "edits::read",
+        skip_serializing_if = "Vec::is_empty"
+    )]
+    block_edits: Vec<edits::Edit>,
 }
 
 // 保存本次实际使用的内容。只比较副本、输入和预览是否一致，不给设计打分。
-#[derive(PartialEq, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
 struct Source {
     path: PathBuf,
     text: String,
@@ -115,7 +123,11 @@ struct Flow {
     // 只保留上一份预览的输入，供按需比较。不能据它恢复或批准旧稿。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     previous: Option<crate::measure::Snapshot>,
-    // 有批准意见即为终态，草稿快照仅供只读核对。
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    block_revisions: Vec<edits::Batch>,
+    // 批准后禁止重做设计。交付完成还要核对建筑库，旧版实体归档可能没有工作台副本。
+    #[serde(default)]
+    require_pair: bool,
     approved: Option<Review>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     frame_review: Option<Review>,
@@ -160,9 +172,24 @@ impl Flow {
                 text,
                 unified,
                 solid: self.frame_review.is_some(),
+                block_revisions: self.block_revisions.clone(),
             });
         }
         Ok(())
+    }
+
+    // 换图、换几何或普通退回时，旧坐标不自动套用到新设计。
+    // 只修订楼层或曲面时，已批准的线框及其逐格修订仍然有效。
+    fn discard_edits(&mut self, keep_wire: bool) {
+        let before = self.block_revisions.len();
+        self.block_revisions
+            .retain(|batch| keep_wire && batch.stage == Target::Frame);
+        if before != self.block_revisions.len() {
+            println!(
+                "已撤下 {} 轮单格修订，请按新稿核对对应位置。",
+                before - self.block_revisions.len()
+            );
+        }
     }
 
     fn drawing(&self) -> Result<&Drawing> {
@@ -184,6 +211,7 @@ impl Flow {
         }
         // 换图必须重新转译。图号、阶段和旧复核资格在同一笔保存中切换。
         self.remember()?;
+        self.discard_edits(false);
         self.drawing = Some(drawing);
         self.plan = None;
         self.frame_review = None;
@@ -259,6 +287,7 @@ impl Flow {
         }
         let audit = encode(&Record {
             geometry: model,
+            block_revisions: &self.block_revisions,
             design: plan,
             revision: &draft.revision,
             review: Some(r),
@@ -278,24 +307,73 @@ impl Flow {
             self.draft_text()?,
             unified,
             self.frame_review.is_some(),
+            &self.block_revisions,
             self.previous.as_ref(),
         )
     }
 
-    fn verify(&self, out: &Path) -> Result<()> {
+    fn matches_prior(&self, prior: &Path) -> Result<bool> {
+        let mut previous = Self::load(prior)?;
+        if previous.approved.is_some() {
+            return Ok(false);
+        }
+        previous.require_pair = self.require_pair;
+        let mut current = serde_json::to_value(self).map_err(|e| e.to_string())?;
+        current["approved"] = serde_json::Value::Null;
+        Ok(serde_json::to_value(previous).map_err(|e| e.to_string())? == current)
+    }
+    fn verify(&self, task: &handoff::Task<'_>, out: &Path, install: bool) -> Result<()> {
         let review = self.approved.as_ref().ok_or("任务尚未批准，没有正式成果")?;
-        output::check_dir(out, true).map_err(|e| e.to_string())?;
+        let work = task.root.join(".svoxel");
+        let pending = work.join(".SVoxel_flow.pending");
+        // 目录本身不能证明交付中断。须找到同一任务、同一批准前草稿的真实备份。
+        let prior = pending.join("old.3");
+        let interrupted = output::plain_path(&pending, true).map_err(|e| e.to_string())?
+            && output::plain_path(&prior, false).map_err(|e| e.to_string())?
+            && self.matches_prior(&prior)?;
         let plan = self.plan(false)?;
-        // 核验仍重建三份正式成果，不生成仅供待审预览的 SVG 和几何 JSON。
-        let (model, _) = self.reconstruct(&plan, false)?;
+        let (model, svg) = self.reconstruct(&plan, true)?;
+        let levels = (!svg.is_empty()).then_some(svg.as_bytes());
         let expected = self.delivery(&model, &plan, model.preview()?)?;
-        for (name, bytes) in output::NAMES.into_iter().zip(expected) {
-            if !output::matches(&out.join(name), &bytes) {
-                return Err(format!("{name} 与批准稿不一致。未改动任何成果。"));
+        let artifacts: [_; 3] = std::array::from_fn(|i| out.join(output::NAMES[i]));
+        let artifacts: Vec<_> = artifacts.into_iter().zip(expected).collect();
+        if install {
+            output::resume(&work, out, &artifacts).map_err(|e| format!("不能恢复批准记录，{e}"))?;
+        }
+        output::check_dir(out, true).map_err(|e| e.to_string())?;
+        for (path, bytes) in &artifacts {
+            if !output::matches(path, bytes) {
+                return Err(format!(
+                    "{} 与批准稿不一致。未改动任何成果。",
+                    path.display()
+                ));
             }
         }
+        let archive = task.destination(&self.session)?;
+        let verify = || -> io::Result<()> {
+            if !output::plain_path(&task.library, true)? || !output::plain_path(&archive, true)? {
+                // 只有事务中断留下的证据才允许自动补交，避免重新生成用户已移走的归档。
+                if !interrupted {
+                    return Err(io::Error::other("建筑库目录缺失，请检查是否已移动归档"));
+                }
+                handoff::publish(task, &archive, self, &model, levels, &artifacts)?;
+                println!("已按同一批准稿补齐建筑库归档，保留中断备份。");
+            }
+            handoff::verify(task, &archive, self, &model, levels, &artifacts)
+        };
+        verify().map_err(|e| {
+            format!("三份正式成果已核对，建筑库未通过核验，{e}。请保留原件与暂存目录")
+        })?;
+        if interrupted {
+            // 归档和三个原件都已核实。保留备份但取消中断标记，后续可正常移动归档。
+            fs::rename(
+                &pending,
+                work.join(format!(".SVoxel_flow.recovered-{}", new_id()?)),
+            )
+            .map_err(|e| format!("交付已核对，归档备份标记失败，{e}"))?;
+        }
         println!(
-            "核对通过。规划图与三份正式成果均与批准稿 {} 一致。任务已结束。",
+            "核对通过。规划图、三份正式成果及建筑库均与批准稿 {} 一致。任务已结束。",
             review.revision
         );
         Ok(())
@@ -306,6 +384,8 @@ impl Flow {
 struct Record<'a> {
     #[serde(flatten)]
     geometry: &'a Model,
+    #[serde(skip_serializing_if = "<[edits::Batch]>::is_empty")]
+    block_revisions: &'a [edits::Batch],
     design: &'a Plan,
     revision: &'a str,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -329,24 +409,36 @@ const LEVELS: &str = "SVoxel_levels.svg";
 impl Flow {
     fn reconstruct(&self, plan: &Plan, draw_sheet: bool) -> Result<(Model, String)> {
         let text = self.draft_text()?;
-        if !plan.unified() {
-            return Ok((build(&parse(text)?)?, String::new()));
-        }
         let stage = if self.frame_review.is_some() {
             Target::Structure
         } else {
             Target::Frame
         };
-        building::render(text, stage, draw_sheet)
+        let (mut model, svg) = if plan.unified() {
+            building::render(text, stage, draw_sheet)?
+        } else {
+            (build(&parse(text)?)?, String::new())
+        };
+        edits::apply(
+            &mut model,
+            &self.block_revisions,
+            stage == Target::Structure,
+        )?;
+        Ok((model, svg))
     }
 
     fn render(&self, plan: &Plan) -> Result<Preview> {
         let (model, svg) = self.reconstruct(plan, true)?;
         let levels = (!svg.is_empty()).then(|| svg.into_bytes());
+        self.preview(plan, model, levels)
+    }
+
+    fn preview(&self, plan: &Plan, model: Model, levels: Option<Vec<u8>>) -> Result<Preview> {
         let draft = self.draft.as_ref().ok_or("请先执行 --preview")?;
         let png = model.preview()?;
         let facts = encode(&Record {
             geometry: &model,
+            block_revisions: &self.block_revisions,
             design: plan,
             revision: &draft.revision,
             review: None,
@@ -434,6 +526,58 @@ impl Flow {
         Ok(())
     }
 
+    fn revise_blocks(
+        &mut self,
+        work: &Path,
+        plan: &Plan,
+        review: Review,
+        preview: Preview,
+    ) -> Result<()> {
+        let Preview {
+            mut model,
+            levels,
+            png,
+            ..
+        } = preview;
+        let mut batch = edits::Batch {
+            stage: if self.frame_review.is_some() {
+                Target::Structure
+            } else {
+                Target::Frame
+            },
+            revision: review.revision,
+            reason: review.reason,
+            block_edits: review.block_edits,
+        };
+        batch.prepare(&model)?;
+        // 当前稿刚通过预览文件核对。只应用本轮指定的坐标，无需再构面或转译设计。
+        edits::apply(
+            &mut model,
+            std::slice::from_ref(&batch),
+            self.frame_review.is_some(),
+        )?;
+        let count = batch.block_edits.len();
+        let applied = serde_json::json!(batch.block_edits);
+        let revision = new_id()?;
+        let frame = self.draft.as_ref().and_then(|d| d.frame.clone());
+        self.remember()?;
+        self.block_revisions.push(batch);
+        if encode(&self.block_revisions)?.len() > 4 << 20 {
+            return Err("累计单格修订记录超过 4 MiB，请改用设计参数修订".into());
+        }
+        self.draft = Some(Draft { revision, frame });
+        // 与普通预览共用原子发布。重绘或写入失败时，磁盘仍指向修改前的待审稿。
+        let next = self.preview(plan, model, levels)?;
+        let hidden = next.png == png;
+        self.show(work, next, None)?;
+        println!("applied_block_edits = {applied}");
+        if hidden {
+            println!("本次预览图未变化。内部遮挡、同色或方向变化可能在当前视角不可见，请核实实际方块状态。");
+        }
+        println!("本轮已修订 {count} 格，尚未交付。请用 cell 和 changes 复查新稿，使用新 revision 提交复核。");
+        Ok(())
+    }
+
     fn register(&mut self, file: PathBuf, work: &Path) -> Result<()> {
         let incoming = Source::open(file)?;
         keywords::check(&incoming.text, false)?;
@@ -460,6 +604,14 @@ impl Flow {
             }
         }
         self.remember()?;
+        if !p.unified()
+            || self
+                .plan
+                .as_ref()
+                .is_none_or(|prev| prev.text != incoming.text)
+        {
+            self.discard_edits(keep);
+        }
         self.plan = Some(incoming);
         self.plan(true)?;
         if !keep {
@@ -531,6 +683,25 @@ pub fn run_project(mut action: Action, project: Option<&str>) -> Result<()> {
     lock.try_lock()
         .map_err(|_| "此任务正在处理中，请稍后重试")?;
     let path = work.join(STATE);
+    // 最终四件组按顺序安装，最后一个是批准记录。进程可能停在原记录被备份后。
+    if matches!(action, Action::Verify)
+        && !output::plain_path(&path, false).map_err(|e| e.to_string())?
+    {
+        let pending = work.join(".SVoxel_flow.pending");
+        let prior = pending.join("old.3");
+        let next = pending.join("new.3");
+        if output::plain_path(&pending, true).map_err(|e| e.to_string())?
+            && output::plain_path(&prior, false).map_err(|e| e.to_string())?
+            && output::plain_path(&next, false).map_err(|e| e.to_string())?
+        {
+            let previous = Flow::load(&next)?;
+            if previous.approved.is_none() || !previous.matches_prior(&prior)? {
+                return Err("中断前后的批准记录不一致，请保留现场".into());
+            }
+            previous.drawing()?.check(root)?;
+            return previous.verify(&task, &out, true);
+        }
+    }
     let mut state: Flow = if output::plain_path(&path, false).map_err(|e| e.to_string())? {
         Flow::load(&path)?
     } else {
@@ -544,7 +715,9 @@ pub fn run_project(mut action: Action, project: Option<&str>) -> Result<()> {
             plan: None,
             draft: None,
             previous: None,
+            block_revisions: vec![],
             approved: None,
+            require_pair: false,
             frame_review: None,
             wire_sha256: None,
         };
@@ -556,10 +729,10 @@ pub fn run_project(mut action: Action, project: Option<&str>) -> Result<()> {
         if state.approved.is_some() {
             state.drawing()?.check(root)?;
         }
-        return state.verify(&out);
+        return state.verify(&task, &out, false);
     }
     if state.approved.is_some() {
-        return Err("任务已批准并永久结束，仅可 --verify 核对。请直接交付原件并停止，不要另开任务、复制加工或生成补充文件。".into());
+        return Err("该稿已批准，请执行 --verify 核对正式成果与建筑库交付状态。".into());
     }
     output::check_dir(&out, false).map_err(|e| e.to_string())?;
     // 重读说明不重开任务，尤其不能用 --start 抹去待审稿。
@@ -628,6 +801,7 @@ pub fn run_project(mut action: Action, project: Option<&str>) -> Result<()> {
                 .is_some_and(|old| old.text != frame.text)
             {
                 state.remember()?;
+                state.discard_edits(false);
             }
             state.draft = Some(Draft {
                 revision: new_id()?,
@@ -647,6 +821,12 @@ pub fn run_project(mut action: Action, project: Option<&str>) -> Result<()> {
             if unfilled(&r.reason) {
                 return Err("请提交本次复核说明 reason".into());
             }
+            if !r.block_edits.is_empty() && matches!(r.decision, Decision::Approve) {
+                return Err(
+                    "approve 不能同时修改方块。请先用 revise 提交 block_edits，复核新稿后再批准。"
+                        .into(),
+                );
+            }
             Some(r)
         }
         _ => unreachable!(),
@@ -665,7 +845,11 @@ pub fn run_project(mut action: Action, project: Option<&str>) -> Result<()> {
         return Err("预览图、分区图或几何记录缺失或已变化，请重新执行 --preview 和复核".into());
     }
     if matches!(review.decision, Decision::Revise) {
+        if !review.block_edits.is_empty() {
+            return state.revise_blocks(&work, &plan, review, preview);
+        }
         state.remember()?;
+        state.discard_edits(state.frame_review.is_some());
         state.save(&work)?;
         if plan.unified() {
             println!("已退回本稿。修改同一份设计，换材时用 --block 复查新状态，再执行 --plan design.json 和 --preview。");
@@ -695,12 +879,17 @@ pub fn run_project(mut action: Action, project: Option<&str>) -> Result<()> {
     // 终态与三件成果一并提交。写入、回读或目录核对失败则保留待审稿。
     let archive = task.destination(&state.session)?;
     state.approved = Some(review);
+    state.require_pair = model
+        .building
+        .as_ref()
+        .is_some_and(|b| b.stage == Target::Structure);
     let [schem, image, audit] = state.delivery(&model, &plan, png)?;
     let [sch_name, img_name, log_name] = output::NAMES;
     if !output::plain_path(&out, true).map_err(|e| e.to_string())? {
         fs::create_dir(&out).map_err(|e| format!("无法创建 output，{e}"))?;
     }
     output::check_dir(&out, false).map_err(|e| e.to_string())?;
+    handoff::check_destination(&task, &archive).map_err(|e| e.to_string())?;
     output::publish(
         &work,
         [

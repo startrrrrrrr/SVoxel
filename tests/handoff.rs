@@ -82,7 +82,33 @@ fn shared_installation_keeps_projects_separate_and_only_publishes_after_final_ap
     let m = verify_archive(&archive, &root);
     assert_eq!(m["stage"], "structure");
     assert_eq!(m["name"], "海湾_01");
-    assert_eq!(m["files"].as_object().unwrap().len(), 7);
+    assert_eq!(m["files"].as_object().unwrap().len(), 9);
+    let a = archive.join("workbench/building.schem");
+    let b = archive.join("workbench/building.regions.json");
+    let pair = svoxel::pair::read(&a, &b).unwrap();
+    assert_eq!(pair.info.levels.len(), 2);
+    assert!(pair.enhanced);
+    assert_eq!(pair.info.status, svoxel::pair::Status::Ready);
+    assert!(
+        svoxel::pair::read(&archive.join("output/SVoxel_frame.schem"), &b)
+            .unwrap_err()
+            .contains("pair_id")
+    );
+    assert_eq!(
+        pair.info.pair_id,
+        format!(
+            "{}@{}",
+            d["session"].as_str().unwrap(),
+            m["revision"].as_str().unwrap()
+        )
+    );
+    let mut changed = read(&b);
+    changed["levels"][0]["regions"][0]["function"] = json!("其他用途");
+    assert!(
+        svoxel::pair::open(&fs::read(&a).unwrap(), changed.to_string().as_bytes())
+            .unwrap_err()
+            .contains("regions_sha256")
+    );
     assert_eq!(
         fs::read(archive.join("drawings/线框图.png")).unwrap(),
         bytes
@@ -122,6 +148,7 @@ fn an_archive_collision_preserves_existing_files_and_rolls_back_approval() {
     let m = verify_archive(&archive, &j.0);
     assert_eq!(m["stage"], "frame");
     assert_eq!(m["files"].as_object().unwrap().len(), 4);
+    assert!(!archive.join("workbench").exists());
     assert!(m["measurements"].is_null());
     assert!(!archive.join("measurements.json").exists());
     assert!(j.exec(&["--verify"]));
@@ -141,4 +168,95 @@ fn project_and_input_names_cannot_redirect_storage() {
     assert!(!j.exec(&["--project", "新建", "--plan", "../plan.json"]));
     assert!(!j.exec(&["--project", "新建", "--review", "x:alternate"]));
     assert!(!j.0.join("建筑库").exists());
+}
+
+#[test]
+fn revised_voxels_keep_their_states_and_flag_existing_zones_for_review() {
+    let j = Job::new();
+    let mut d: Value = serde_json::from_str(include_str!("../examples/space_house.json")).unwrap();
+    d["drawing_id"] = j.drawing();
+    d["session"] = j.read(STATE)["session"].clone();
+    j.write("design.json", d.clone());
+    assert!(j.exec(&["--plan", "design.json"]));
+    assert!(j.exec(&["--preview"]));
+    for step in ["approve", "revise", "approve"] {
+        let mut r = json!({"decision":step,"revision":j.read(FACTS)["revision"],"reason":"测试单格状态与分区标记"});
+        if step == "revise" {
+            r["block_edits"] = json!([{"at":[0,1,0],"from":"minecraft:brown_concrete","to":"minecraft:oak_log[axis=z]"}]);
+        }
+        j.write("review.json", r);
+        assert!(j.submit());
+    }
+    let dir = j.0.join(format!(
+        "建筑库/建筑__{}/workbench",
+        d["session"].as_str().unwrap()
+    ));
+    let p = svoxel::pair::read(
+        &dir.join("building.schem"),
+        &dir.join("building.regions.json"),
+    )
+    .unwrap();
+    assert_eq!(p.at([0, 1, 0]), Some("minecraft:oak_log[axis=z]"));
+    assert_eq!(p.info.status, svoxel::pair::Status::NeedsReview);
+    assert_eq!(p.info.levels.len(), 2);
+    assert!(j.exec(&["--verify"]));
+}
+
+#[test]
+fn verify_restores_interrupted_handoff_but_never_replaces_an_archive() {
+    let j = Job::new();
+    j.start();
+    j.preview(HOUSE);
+    let prior = fs::read(j.0.join(STATE)).unwrap();
+    assert!(j.submit());
+    let state = j.read(STATE);
+    let archive = j.0.join(format!(
+        "建筑库/建筑__{}",
+        state["session"].as_str().unwrap()
+    ));
+    let plan = read(archive.join("manifest.json"));
+    let backup = j.0.join("backup");
+    fs::rename(&archive, &backup).unwrap();
+    // 用户主动移动的完整归档不会被核验命令偷偷复制回来。
+    assert!(!j.exec(&["--verify"]));
+    assert!(!archive.exists());
+    let pending = j.0.join(".svoxel/.SVoxel_flow.pending");
+    fs::create_dir(&pending).unwrap();
+    fs::write(pending.join("old.3"), prior).unwrap();
+    let staged = j.0.join(".svoxel/.handoff.pending");
+    fs::create_dir(&staged).unwrap();
+    fs::write(staged.join("preserve"), b"prior").unwrap();
+    assert!(j.exec(&["--verify"]));
+    assert_eq!(read(archive.join("manifest.json")), plan);
+    assert_eq!(j.read(STATE), state);
+    assert!(j.exec(&["--verify"]));
+    assert_eq!(fs::read(staged.join("preserve")).unwrap(), b"prior");
+    assert_eq!(fs::read_dir(j.0.join("建筑库")).unwrap().count(), 1);
+    let a = archive.join("output/SVoxel_frame.schem");
+    fs::write(&a, b"damaged").unwrap();
+    assert!(!j.exec(&["--verify"]));
+    assert_eq!(fs::read(&a).unwrap(), b"damaged");
+}
+
+#[test]
+fn interrupted_state_install_only_resumes_the_exact_approved_files() {
+    let j = Job::new();
+    j.start();
+    j.preview(HOUSE);
+    let prior = fs::read(j.0.join(STATE)).unwrap();
+    assert!(j.submit());
+    let s = j.read(STATE);
+    let pending = j.0.join(".svoxel/.SVoxel_flow.pending");
+    fs::create_dir(&pending).unwrap();
+    fs::rename(j.0.join(STATE), pending.join("new.3")).unwrap();
+    let audit = j.0.join("output/SVoxel_frame.audit.json");
+    fs::rename(&audit, pending.join("new.2")).unwrap();
+    fs::write(pending.join("old.3"), b"{}").unwrap();
+    assert!(!j.exec(&["--verify"]));
+    assert!(!audit.exists());
+    fs::write(pending.join("old.3"), prior).unwrap();
+    assert!(j.exec(&["--verify"]));
+    assert!(audit.exists());
+    assert_eq!(j.read(STATE), s);
+    assert!(j.exec(&["--verify"]));
 }

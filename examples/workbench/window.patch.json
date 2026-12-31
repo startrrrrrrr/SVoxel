@@ -1,0 +1,27 @@
+{
+  "schema": "svoxel.workbench.patch.v1",
+  "pair_id": "18f644bb7065708c-8068@18f644bb8015b1e0-706c",
+  "box": {
+    "min": [
+      0,
+      2,
+      11
+    ],
+    "max": [
+      0,
+      2,
+      11
+    ]
+  },
+  "edits": [
+    {
+      "at": [
+        0,
+        2,
+        11
+      ],
+      "before": "minecraft:air",
+      "after": "minecraft:glass"
+    }
+  ]
+}

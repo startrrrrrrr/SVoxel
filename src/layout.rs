@@ -74,14 +74,25 @@ pub struct Region {
     pub function: String,
     pub cells: Tiles,
 }
-#[derive(Debug, Serialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Divider {
     pub(crate) id: String,
     pub(crate) construction: Construction,
     pub(crate) adjacent: Vec<String>,
     pub(crate) line: Vec<Tile>,
     pub(crate) openings: Vec<Cell>,
-    occupied_openings: Vec<Cell>,
+    pub(crate) occupied_openings: Vec<Cell>,
+}
+impl Divider {
+    // 设计洞口不随修订改变。生产端和工作台只从最终占格派生占用列表。
+    pub(crate) fn occupied(&self, solid: impl Fn(Cell) -> bool) -> Vec<Cell> {
+        self.openings
+            .iter()
+            .copied()
+            .filter(|&p| solid(p))
+            .collect()
+    }
 }
 #[derive(Debug, Serialize)]
 pub struct Fill {
@@ -456,22 +467,29 @@ pub(super) fn openings(levels: &[Level]) -> impl Iterator<Item = Cell> + '_ {
 }
 
 pub(super) fn finish(levels: &mut [Level], m: &mut Model) -> Result<()> {
-    for d in levels.iter_mut().flat_map(|l| &mut l.boundaries) {
-        d.occupied_openings = d
-            .openings
-            .iter()
-            .filter(|c| m.blocks.contains_key(*c))
-            .copied()
-            .collect();
-    }
+    refresh_openings(levels, &m.blocks);
     if m.block_count != m.blocks.len() {
-        m.block_count = m.blocks.len();
-        let (min, max) = bounds(m.blocks.keys().copied());
-        m.min = min;
-        m.size = std::array::from_fn(|i| (max[i] - min[i] + 1) as usize);
-        if m.size.iter().any(|n| *n > 32767) || m.size.iter().product::<usize>() > MAX_VOLUME {
-            return Err("实体化超出投影尺寸或总体积预算".into());
-        }
+        refresh_bounds(m)?;
+    }
+    Ok(())
+}
+
+pub(super) fn refresh_openings(levels: &mut [Level], blocks: &BTreeMap<Cell, frame::Swatch>) {
+    for d in levels.iter_mut().flat_map(|l| &mut l.boundaries) {
+        d.occupied_openings = d.occupied(|p| blocks.contains_key(&p));
+    }
+}
+
+pub(super) fn refresh_bounds(m: &mut Model) -> Result<()> {
+    if m.blocks.is_empty() {
+        return Err("单格修订后没有可预览或导出的方块".into());
+    }
+    m.block_count = m.blocks.len();
+    let (min, max) = bounds(m.blocks.keys().copied());
+    m.min = min;
+    m.size = std::array::from_fn(|i| (max[i] - min[i] + 1) as usize);
+    if m.size.iter().any(|n| *n > 32767) || m.size.iter().product::<usize>() > MAX_VOLUME {
+        return Err("实体化超出投影尺寸或总体积预算".into());
     }
     Ok(())
 }

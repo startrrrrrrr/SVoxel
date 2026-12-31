@@ -170,3 +170,40 @@ pub(super) fn publish<const N: usize>(
     }
     Ok(())
 }
+
+/// 仅用于已核对过前后批准记录的最终交付。不同于普通重试，绝不认领陌生 pending。
+pub(super) fn resume(work: &Path, out: &Path, artifacts: &[(PathBuf, Vec<u8>)]) -> io::Result<()> {
+    let pending = work.join(".SVoxel_flow.pending");
+    if !plain_path(out, true)? {
+        return Err(io::Error::other("缺少交付目录"));
+    }
+    for item in fs::read_dir(out)? {
+        let item = item?;
+        if !artifacts.iter().any(|(p, _)| *p == item.path()) {
+            return Err(io::Error::other("输出中有非本次交付文件"));
+        }
+    }
+    let mut missing = Vec::new();
+    for (i, (target, data)) in artifacts.iter().enumerate() {
+        let staged = pending.join(format!("new.{i}"));
+        if plain_path(target, false)? {
+            if !matches(target, data) {
+                return Err(io::Error::other("已有原件与批准稿冲突"));
+            }
+        } else if matches(&staged, data) {
+            missing.push((staged, target.clone()));
+        } else {
+            return Err(io::Error::other("中断的暂存文件不完整"));
+        }
+    }
+    missing.push((pending.join("new.3"), work.join("SVoxel_flow.json")));
+    for (from, to) in missing {
+        if plain_path(&to, false)? {
+            return Err(io::Error::other("目标已存在，未覆盖"));
+        }
+        // 同卷独占安装并保留证据。硬链接不覆盖现有文件，成功后只移除临时文件名。
+        fs::hard_link(&from, &to)?;
+        let _ = fs::remove_file(&from);
+    }
+    Ok(())
+}

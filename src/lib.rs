@@ -3,13 +3,16 @@
 pub mod blocks;
 pub use blocks::Block;
 mod building;
+pub use building::rasterize_local;
 mod curves;
+mod edits;
 mod export;
 mod frame;
 mod geometry;
 mod layout;
 mod measure;
 mod output;
+pub mod pair;
 mod point;
 mod preview;
 mod spec;

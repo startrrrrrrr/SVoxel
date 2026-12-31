@@ -242,6 +242,103 @@ fn faces_require_two_reviews_and_export_the_previously_reviewed_blocks() {
 }
 
 #[test]
+fn edited_cells_roundtrip_without_rebuilding_the_design_or_moving_other_cells() {
+    use serde_json::{json, Value};
+    use std::fs;
+    const FACTS: &str = ".svoxel/SVoxel_flow.geometry.json";
+    let j = Job::new();
+    let mut design: Value =
+        serde_json::from_str(include_str!("../examples/surfaces/01_planar.json")).unwrap();
+    design["drawing_id"] = j.drawing();
+    design["session"] = j.read(".svoxel/SVoxel_flow.json")["session"].clone();
+    j.write("design.json", design.clone());
+    assert!(j.exec(&["--plan", "design.json"]) && j.exec(&["--preview"]));
+    let approve = || {
+        j.write("review.json", json!({"revision":j.read(FACTS)["revision"],"decision":"approve","reason":"已复核本稿"}));
+        assert!(j.submit());
+    };
+    approve();
+    let wire = j.read(".svoxel/SVoxel_wire.geometry.json");
+    let before = j.read(FACTS);
+    let mut expected = BTreeMap::<Cell, String>::new();
+    for item in before["edges"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .chain(before["building"]["fills"].as_array().unwrap())
+    {
+        for p in item["cells"].as_array().unwrap() {
+            expected
+                .entry(serde_json::from_value(p.clone()).unwrap())
+                .or_insert_with(|| item["block"].as_str().unwrap().to_owned());
+        }
+    }
+    // 减一格、补一格，总数相同，起点和尺寸都应按实际方块更新。
+    let original = fs::read(j.0.join(".svoxel/SVoxel_flow.png")).unwrap();
+    let revise = |edits: Value| {
+        j.write(
+            "review.json",
+            json!({"revision":j.read(FACTS)["revision"],"decision":"revise",
+            "reason":"核对外墙接缝和窗框方向","block_edits":edits}),
+        );
+        j.submit()
+    };
+    assert!(!revise(
+        json!([{"at":[40000,1,0],"from":"minecraft:air","to":"minecraft:stone"}])
+    ));
+    assert_eq!(j.read(FACTS), before);
+    assert!(revise(json!([
+        {"at":[2,2,0],"from":"minecraft:light_blue_concrete","to":"minecraft:air"},
+        {"at":[-1,0,0],"from":"minecraft:air","to":"minecraft:oak_log"},
+        {"at":[5,4,0],"from":"minecraft:cyan_concrete","to":"minecraft:glass"}
+    ])));
+    assert!(!j.submit(), "a previous revision cannot be reused");
+    let first = j.read(FACTS);
+    assert_eq!(first["block_count"], before["block_count"]);
+    assert_eq!(first["min"], json!([-1, 0, 0]));
+    assert_eq!(first["size"], json!([18, 13, 1]));
+    assert_eq!(first["block_revisions"][0]["revision"], before["revision"]);
+    assert_eq!(
+        first["block_revisions"][0]["block_edits"][1]["to"],
+        "minecraft:oak_log[axis=y]"
+    );
+    assert_ne!(
+        fs::read(j.0.join(".svoxel/SVoxel_flow.png")).unwrap(),
+        original
+    );
+    assert!(revise(
+        json!([{"at":[-1,0,0],"from":"minecraft:oak_log[axis=y]","to":"minecraft:oak_log[axis=x]"}])
+    ));
+    assert!(j.exec(&["--preview"]));
+    assert!(!j.0.join("output").exists());
+    assert_eq!(j.read(".svoxel/SVoxel_wire.geometry.json"), wire);
+    assert_eq!(j.read("design.json"), design);
+    let final_draft = j.read(FACTS);
+    assert_eq!(final_draft["building"], before["building"]);
+    assert_eq!(final_draft["edges"], before["edges"]);
+    assert_eq!(
+        final_draft["block_revisions"][1]["revision"],
+        first["revision"]
+    );
+    approve();
+    let audit = j.read("output/SVoxel_frame.audit.json");
+    assert_eq!(audit["block_revisions"], final_draft["block_revisions"]);
+    assert_eq!(audit["review"]["revision"], final_draft["revision"]);
+    let got = read_blocks(
+        fs::read(j.0.join("output/SVoxel_frame.schem")).unwrap(),
+        [18, 13, 1],
+        [-1, 0, 0],
+    );
+    assert!(expected.remove(&[2, 2, 0]).is_some());
+    expected.insert([-1, 0, 0], "minecraft:oak_log[axis=x]".into());
+    expected.insert([5, 4, 0], "minecraft:glass".into());
+    assert_eq!(got, expected);
+    fs::remove_file(j.0.join("design.json")).unwrap();
+    fs::remove_file(j.0.join("review.json")).unwrap();
+    assert!(j.exec(&["--verify"]));
+}
+
+#[test]
 fn sponge_palette_indices_larger_than_one_byte_roundtrip() {
     use serde_json::{json, Value};
     let registry: Value = serde_json::from_str(include_str!("../data/blocks-1.21.1.json")).unwrap();
@@ -311,12 +408,18 @@ fn mod_jar_is_optional_and_mod_ids_reach_the_schematic() {
             .unwrap();
     }
     for (filename,bytes)in [
-      ("assets/testwood/blockstates/beams/oak.json",br#"{"variants":{"axis=x":{"model":"testwood:block/beam"},"axis=z":{"model":"testwood:block/beam"}}}"#.as_slice()),
+      ("assets/testwood/blockstates/beams/oak.json",br#"{"variants":{"axis=x":{"model":"testwood:block/beam"},"axis=z":[{"model":"testwood:block/beam"},{"model":"testwood:block/alternate"}]}}"#.as_slice()),
       ("assets/testwood/models/block/beam.json",br#"{"parent":"testwood:block/base","textures":{"wood":"testwood:block/plank"}}"#),
       ("assets/testwood/models/block/base.json",br##"{"textures":{"all":"#wood"}}"##),
       ("assets/testwood/textures/block/plank.png",texture.as_slice()),
       ("assets/testwood/blockstates/fence.json",br#"{"multipart":[{"when":{"OR":[{"north":"true"},{"north":"false"}]},"apply":{"model":"testwood:block/beam"}}]}"#),
       ("assets/testwood/blockstates/broken.json",b"not json"),
+      ("assets/testwood/blockstates/empty.json",br#"{"variants":{"":[]}}"#),
+      ("assets/testwood/blockstates/blank.json",br#"{"variants":{"":{"model":" "}}}"#),
+      ("assets/testwood/blockstates/missing.json",br#"{"variants":{"":null}}"#),
+      ("assets/testwood/blockstates/no_apply.json",br#"{"multipart":[{}]}"#),
+      ("assets/testwood/blockstates/wrong_when.json",br#"{"multipart":[{"when":42,"apply":{"model":"a:block/b"}}]}"#),
+      ("assets/testwood/blockstates/bad_choice.json",br#"{"variants":{"":[{"model":"testwood:block/beam"},null]}}"#),
       ("assets/minecraft/blockstates/oak_log.json",b"invalid overwrite"),
       ("assets/testwood/textures/block/not_a_block.png",b""),
       ("resourcepacks/opt/assets/testwood/blockstates/optional.json",b"{}"),
@@ -327,11 +430,16 @@ fn mod_jar_is_optional_and_mod_ids_reach_the_schematic() {
     }
     drop(zip.finish().unwrap());
     std::fs::write(mods.join("invalid.jar"), b"bad").unwrap();
-    assert_eq!(list()["matches"], 3);
+    assert_eq!(list()["matches"], 2);
+    assert!(list()["warnings"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|v| v.as_str().unwrap().contains("testwood:broken")));
     for filter in ["", "minecraft:", "unmatched"] {
         let index: Value = serde_json::from_slice(&tool(&["--blocks", filter]).stdout).unwrap();
-        assert_eq!(index["mod_namespaces"], json!({"testwood":3}));
-        assert_eq!(index["mod_candidates"], 3);
+        assert_eq!(index["mod_namespaces"], json!({"testwood":2}));
+        assert_eq!(index["mod_candidates"], 2);
         assert!(index["ids"]
             .as_array()
             .unwrap()
@@ -357,6 +465,12 @@ fn mod_jar_is_optional_and_mod_ids_reach_the_schematic() {
     let d = json!({"schema":"svoxel.frame.v1","points":{"a":[0,0,0],"b":[0,0,3]},
        "curves":[{"id":"line","type":"line","points":["a","b"]}],"paths":[{"id":"p","edges":["line"],"block":id}]});
     j.preview(&d.to_string());
+    let mut approval = j.read("review.json");
+    j.write("review.json",json!({"decision":"revise","revision":approval["revision"],
+        "reason":"仅旋转一段模组木梁","block_edits":[{"at":[0,0,1],"from":id,"to":"testwood:beams/oak[axis=x]"}]}));
+    assert!(j.submit());
+    approval["revision"] = j.read(".svoxel/SVoxel_flow.geometry.json")["revision"].clone();
+    j.write("review.json", approval);
     assert!(j.submit());
     let map = read_blocks(
         std::fs::read(j.0.join("output/SVoxel_frame.schem")).unwrap(),
@@ -364,6 +478,7 @@ fn mod_jar_is_optional_and_mod_ids_reach_the_schematic() {
         [0, 0, 0],
     );
     assert_eq!(map[&[0, 0, 2]], id);
+    assert_eq!(map[&[0, 0, 1]], "testwood:beams/oak[axis=x]");
     let manifest = std::fs::read_dir(j.0.join("建筑库"))
         .unwrap()
         .next()

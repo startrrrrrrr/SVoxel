@@ -1,0 +1,311 @@
+{
+  "box": {
+    "min": [
+      -9,
+      0,
+      -9
+    ],
+    "max": [
+      9,
+      14,
+      9
+    ]
+  },
+  "geometry": {
+    "points": {
+      "O": [
+        0,
+        0,
+        0
+      ],
+      "U": [
+        0,
+        1,
+        0
+      ],
+      "post0": [
+        -5,
+        1,
+        -5
+      ],
+      "post1": [
+        -5,
+        8,
+        -5
+      ],
+      "beam0": [
+        -6,
+        6,
+        -5
+      ],
+      "beam1": [
+        6,
+        6,
+        -5
+      ],
+      "cap0": [
+        0,
+        11,
+        0
+      ],
+      "cap1": [
+        0,
+        13,
+        0
+      ],
+      "edge0": [
+        -8,
+        8,
+        -8
+      ],
+      "edge1": [
+        -5,
+        6,
+        -8
+      ],
+      "edge2": [
+        0,
+        6,
+        -8
+      ],
+      "edge3": [
+        5,
+        6,
+        -8
+      ],
+      "edge4": [
+        8,
+        8,
+        -8
+      ],
+      "ridge0": [
+        -1,
+        11,
+        -1
+      ],
+      "ridge1": [
+        1,
+        11,
+        -1
+      ],
+      "base0": [
+        -6,
+        0,
+        -6
+      ],
+      "base1": [
+        6,
+        0,
+        -6
+      ]
+    },
+    "curves": [
+      {
+        "id": "postEdge",
+        "type": "line",
+        "points": [
+          "post0",
+          "post1"
+        ]
+      },
+      {
+        "id": "beamEdge",
+        "type": "line",
+        "points": [
+          "beam0",
+          "beam1"
+        ]
+      },
+      {
+        "id": "capEdge",
+        "type": "line",
+        "points": [
+          "cap0",
+          "cap1"
+        ]
+      },
+      {
+        "id": "edgeEdge",
+        "type": "catmull_rom",
+        "points": [
+          "edge0",
+          "edge1",
+          "edge2",
+          "edge3",
+          "edge4"
+        ]
+      },
+      {
+        "id": "ridgeEdge",
+        "type": "line",
+        "points": [
+          "ridge0",
+          "ridge1"
+        ]
+      },
+      {
+        "id": "baseEdge",
+        "type": "line",
+        "points": [
+          "base0",
+          "base1"
+        ]
+      }
+    ],
+    "paths": [
+      {
+        "id": "post",
+        "edges": [
+          "postEdge"
+        ],
+        "block": "minecraft:stripped_dark_oak_log[axis=y]"
+      },
+      {
+        "id": "beam",
+        "edges": [
+          "beamEdge"
+        ],
+        "block": "minecraft:mangrove_planks"
+      },
+      {
+        "id": "cap",
+        "edges": [
+          "capEdge"
+        ],
+        "block": "minecraft:oxidized_cut_copper"
+      },
+      {
+        "id": "edge",
+        "edges": [
+          "edgeEdge"
+        ],
+        "block": "minecraft:prismarine_bricks"
+      },
+      {
+        "id": "ridge",
+        "edges": [
+          "ridgeEdge"
+        ],
+        "block": "minecraft:dark_prismarine"
+      },
+      {
+        "id": "base",
+        "edges": [
+          "baseEdge"
+        ],
+        "block": "minecraft:stone_bricks"
+      }
+    ],
+    "instances": [
+      {
+        "id": "side",
+        "paths": [
+          "beam",
+          "edge",
+          "ridge"
+        ],
+        "count": 3,
+        "transform": {
+          "rotate": {
+            "axis": [
+              "O",
+              "U"
+            ],
+            "angle_deg": 90
+          }
+        }
+      },
+      {
+        "id": "other",
+        "paths": [
+          "post"
+        ],
+        "transform": {
+          "mirror": {
+            "origin": "O",
+            "normal": [
+              1,
+              0,
+              0
+            ]
+          }
+        }
+      },
+      {
+        "id": "rear",
+        "paths": [
+          "post",
+          "other.1.post"
+        ],
+        "transform": {
+          "translate": [
+            0,
+            0,
+            10
+          ]
+        }
+      },
+      {
+        "id": "end",
+        "paths": [
+          "base",
+          "ridge"
+        ],
+        "transform": {
+          "mirror": {
+            "origin": "O",
+            "normal": [
+              0,
+              0,
+              1
+            ]
+          }
+        }
+      }
+    ],
+    "faces": [
+      {
+        "id": "deck",
+        "type": "ruled",
+        "v0": "base",
+        "v1": "end.1.base",
+        "block": "minecraft:spruce_planks"
+      },
+      {
+        "id": "crown",
+        "type": "ruled",
+        "v0": "ridge",
+        "v1": "end.1.ridge",
+        "block": "minecraft:dark_prismarine"
+      },
+      {
+        "id": "slope0",
+        "type": "ruled",
+        "v0": "edge",
+        "v1": "ridge",
+        "block": "minecraft:dark_prismarine"
+      },
+      {
+        "id": "slope1",
+        "type": "ruled",
+        "v0": "side.1.edge",
+        "v1": "side.1.ridge",
+        "block": "minecraft:dark_prismarine"
+      },
+      {
+        "id": "slope2",
+        "type": "ruled",
+        "v0": "side.2.edge",
+        "v1": "side.2.ridge",
+        "block": "minecraft:dark_prismarine"
+      },
+      {
+        "id": "slope3",
+        "type": "ruled",
+        "v0": "side.3.edge",
+        "v1": "side.3.ridge",
+        "block": "minecraft:dark_prismarine"
+      }
+    ]
+  }
+}

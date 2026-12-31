@@ -12,6 +12,9 @@ mods/
 *.jar
 /output/
 /workspace/
+/协作工作区/
+.svx-*.json
+.svx-*.lock
 /建筑库/
 /run/
 /规划图.svg

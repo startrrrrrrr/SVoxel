@@ -45,13 +45,18 @@ pub(super) struct Resolved {
 }
 
 pub(super) fn resolve(text: &str) -> Result<Resolved> {
+    let design = serde_json::from_str(text.trim_start_matches('\u{feff}'))
+        .map_err(|e| format!("统一设计格式有误，{e}"))?;
+    resolve_design(design)
+}
+
+fn resolve_design(design: Design) -> Result<Resolved> {
     let Design {
         target,
         geometry,
         floors,
         faces,
-    } = serde_json::from_str(text.trim_start_matches('\u{feff}'))
-        .map_err(|e| format!("统一设计格式有误，{e}"))?;
+    } = design;
     // 只展开约定的数值字段。路径名、材质名、设计意图中的 $ 均保持原义。
     let floors = floors
         .into_iter()
@@ -166,4 +171,58 @@ pub(super) fn construct(design: &Resolved, solid: bool, draw_sheet: bool) -> Res
     };
     layout::finish(&mut levels, &mut model)?;
     Ok((model, levels, fills, faces, svg))
+}
+
+/// 工作台的局部构件沿用同一求点、拼缝和体素算法，不生成工程或覆写楼层。
+/// 返回模型绝对坐标和完整方块状态。由调用者对照当前稿决定可写范围。
+pub fn rasterize_local(
+    text: &str,
+) -> Result<impl ExactSizeIterator<Item = (crate::Cell, std::sync::Arc<str>)>> {
+    if text.len() > 4 << 20 {
+        return Err("局部几何超过 4 MiB".into());
+    }
+    #[derive(Deserialize)]
+    struct Local {
+        #[serde(flatten)]
+        geometry: Geometry,
+        #[serde(default)]
+        faces: Vec<serde_json::Value>,
+    }
+    crate::workflow::check_local(text)?;
+    let Local { geometry, faces } =
+        serde_json::from_str(text).map_err(|e| format!("局部几何定义有误，{e}"))?;
+    let solid = !faces.is_empty();
+    let design = resolve_design(Design {
+        target: if solid {
+            Target::Structure
+        } else {
+            Target::Frame
+        },
+        geometry,
+        faces,
+        floors: Vec::new(),
+    })?;
+    let ids: BTreeSet<_> = design
+        .drawing
+        .curves
+        .iter()
+        .filter_map(|c| c.id.as_deref())
+        .collect();
+    let mut paths = BTreeSet::new();
+    for path in &design.drawing.paths {
+        if path.id.is_empty() || !paths.insert(&path.id) || path.edges.is_empty() {
+            return Err(format!("局部路径需要唯一编号及边，检查 {}", path.id));
+        }
+        for edge in &path.edges {
+            if !ids.contains(edge.strip_prefix('-').unwrap_or(edge)) {
+                return Err(format!("路径 {} 找不到边 {edge}", path.id));
+            }
+        }
+    }
+    let (model, ..) = construct(&design, solid, false)?;
+    if model.blocks.is_empty() {
+        return Err("局部几何未生成实体，未执行清除".into());
+    }
+    // 转交体素，不再为同一构件复制整张方块表。
+    Ok(model.blocks.into_iter().map(|(p, (state, _))| (p, state)))
 }

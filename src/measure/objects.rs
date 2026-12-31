@@ -47,7 +47,12 @@ enum Index {
 }
 
 impl Scene {
-    pub fn new(text: &str, unified: bool, solid: bool) -> Result<Self> {
+    pub fn new(
+        text: &str,
+        unified: bool,
+        solid: bool,
+        edits: &[crate::edits::Batch],
+    ) -> Result<Self> {
         let spec = if unified {
             building::resolve(text)?
         } else {
@@ -63,7 +68,11 @@ impl Scene {
         if solid && spec.target != building::Target::Structure {
             return Err("当前稿不含实体".into());
         }
-        let (model, levels, _, _, _) = building::construct(&spec, solid, false)?;
+        let (mut model, mut levels, _, _, _) = building::construct(&spec, solid, false)?;
+        if !edits.is_empty() {
+            crate::edits::apply(&mut model, edits, solid)?;
+            layout::refresh_openings(&mut levels, &model.blocks);
+        }
         let mut index = BTreeMap::new();
         let mut put = |name: String, ix: Index| {
             index

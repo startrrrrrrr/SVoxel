@@ -1,0 +1,16 @@
+{
+  "op": "read",
+  "box": {
+    "min": [
+      0,
+      2,
+      11
+    ],
+    "max": [
+      0,
+      2,
+      11
+    ]
+  },
+  "include_cells": true
+}

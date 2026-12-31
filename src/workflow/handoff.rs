@@ -44,7 +44,7 @@ fn valid_name(name: &str) -> bool {
 
 pub(super) struct Task<'a> {
     pub root: PathBuf,
-    library: PathBuf,
+    pub(super) library: PathBuf,
     name: &'a str,
 }
 
@@ -113,6 +113,34 @@ fn write(path: &Path, bytes: &[u8]) -> io::Result<()> {
 }
 
 impl Assets {
+    fn pair(&mut self, base: &Path, model: &Model, state: &Flow, revision: &str) -> io::Result<()> {
+        let (schem, json) = crate::pair::encode(
+            model,
+            &state.session,
+            revision,
+            !state.block_revisions.is_empty(),
+        )
+        .map_err(io::Error::other)?;
+        let a = "workbench/building.schem";
+        let b = "workbench/building.regions.json";
+        fs::create_dir(base.join("workbench"))?;
+        self.add(base, "workbench_schematic", a.into(), &schem)?;
+        self.add(base, "workbench_regions", b.into(), &json)?;
+        drop((schem, json));
+        // 通过工作台的同一条读取路径逐格核实，同数目的非空气格可排除多余方块。
+        let pair = crate::pair::read(&base.join(a), &base.join(b)).map_err(io::Error::other)?;
+        if !pair.enhanced
+            || pair.non_air != model.block_count
+            || model
+                .blocks
+                .iter()
+                .any(|(&cell, (block, _))| pair.at(cell) != Some(block.as_ref()))
+        {
+            return Err(io::Error::other("工作台副本和批准实体不一致"));
+        }
+        Ok(())
+    }
+
     fn add(
         &mut self,
         base: &Path,
@@ -156,7 +184,22 @@ fn pointers(model: &Model, state: &Flow) -> Value {
     if state.frame_review.is_some() {
         p["frame_review"] = json!("/frame_review");
     }
+    if !state.block_revisions.is_empty() {
+        p["block_revisions"] = json!("/block_revisions");
+    }
     p
+}
+
+// 交付前先查重，避免已知冲突时短暂写出正式文件。归档时再核对一次。
+pub(super) fn check_destination(task: &Task<'_>, dest: &Path) -> io::Result<()> {
+    directory(&task.library, true)?;
+    if output::plain_path(dest, true)? {
+        return Err(io::Error::other(format!(
+            "同一任务已有归档，已保留 {}",
+            dest.display()
+        )));
+    }
+    Ok(())
 }
 
 pub(super) fn publish(
@@ -165,22 +208,22 @@ pub(super) fn publish(
     state: &Flow,
     model: &Model,
     levels: Option<&[u8]>,
-    artifacts: &[(PathBuf, Vec<u8>); 4],
+    artifacts: &[(PathBuf, Vec<u8>)],
 ) -> io::Result<()> {
-    directory(&task.library, true)?;
-    if output::plain_path(dest, true)? {
-        return Err(io::Error::other(format!(
-            "同一任务已有归档，已保留 {}",
-            dest.display()
-        )));
-    }
+    check_destination(task, dest)?;
     let review = state
         .approved
         .as_ref()
         .ok_or_else(|| io::Error::other("没有批准记录"))?;
     let work = task.root.join(".svoxel");
     // 每项任务持有独立锁。在建筑库之外组装，确保扫描方看不到半份清单。
-    let tmp = work.join(".handoff.pending");
+    let mut tmp = work.join(".handoff.pending");
+    if tmp.try_exists()? {
+        tmp = work.join(format!(
+            ".handoff-{}.pending",
+            super::new_id().map_err(io::Error::other)?
+        ));
+    }
     fs::create_dir(&tmp)?;
     let result = (|| {
         for dir in ["output", "drawings"] {
@@ -226,6 +269,17 @@ pub(super) fn publish(
             Err(e) => eprintln!("未归档可选测量，{e}"),
             Ok(None) => (),
         }
+        if model
+            .building
+            .as_ref()
+            .is_some_and(|b| b.stage == Target::Structure)
+        {
+            assets
+                .pair(&tmp, model, state, &review.revision)
+                .map_err(|e| {
+                    io::Error::other(format!("项目 {} 工作台文件对生成失败，{e}", task.name))
+                })?;
+        }
         let namespaces: BTreeSet<_> = model
             .blocks
             .values()
@@ -255,4 +309,119 @@ pub(super) fn publish(
         let _ = fs::remove_dir_all(tmp);
     }
     result.map_err(|e| io::Error::other(format!("建筑归档失败，{e}")))
+}
+
+/// 只按协议中的固定路径读取，不用清单提供的字符串拼接磁盘路径。
+pub(super) fn verify(
+    task: &Task<'_>,
+    dest: &Path,
+    state: &Flow,
+    model: &Model,
+    levels: Option<&[u8]>,
+    artifacts: &[(PathBuf, Vec<u8>)],
+) -> io::Result<()> {
+    let bad = || io::Error::other("归档清单、文件或批准稿不一致");
+    let path = dest.join("manifest.json");
+    if !output::plain_path(&path, false)? {
+        return Err(bad());
+    }
+    let m: Value = serde_json::from_str(&super::read(&path, 1 << 20).map_err(io::Error::other)?)?;
+    let revision = &state.approved.as_ref().ok_or_else(bad)?.revision;
+    let structure = model
+        .building
+        .as_ref()
+        .is_some_and(|b| b.stage == Target::Structure);
+    if m["schema"] != "svoxel.handoff.v1"
+        || m["status"] != "verified"
+        || m["name"] != task.name
+        || m["building_id"] != state.session
+        || m["revision"] != *revision
+        || m["stage"] != if structure { "structure" } else { "frame" }
+        || m["non_air_blocks"] != model.block_count
+        || m["coordinates"]["size"] != json!(model.size)
+        || m["coordinates"]["schematic_offset"] != json!(model.min)
+    {
+        return Err(bad());
+    }
+    let files = m["files"].as_object().ok_or_else(bad)?;
+    let hashes = m["sha256"].as_object().ok_or_else(bad)?;
+    let mut n = 0;
+    let mut check = |key: &str, rel: &str, expected: Option<String>| -> io::Result<()> {
+        let path = dest.join(rel);
+        if files.get(key).and_then(Value::as_str) != Some(rel)
+            || !output::plain_path(path.parent().ok_or_else(bad)?, true)?
+            || !output::plain_path(&path, false)?
+        {
+            return Err(bad());
+        }
+        let mut h = Sha256::new();
+        io::copy(&mut fs::File::open(path)?, &mut h)?;
+        let actual = format!("{:x}", h.finalize());
+        if hashes.get(key).and_then(Value::as_str) != Some(&actual)
+            || expected.is_some_and(|e| e != actual)
+        {
+            return Err(io::Error::other(format!("{rel} 摘要不一致")));
+        }
+        n += 1;
+        Ok(())
+    };
+    for ((k, name), (_, bytes)) in ["schematic", "preview", "audit"]
+        .into_iter()
+        .zip(output::NAMES)
+        .zip(artifacts)
+    {
+        check(k, &format!("output/{name}"), Some(sha256(bytes)))?;
+    }
+    check(
+        "plan",
+        &format!("drawings/{}", drawing::NAME),
+        Some(sha256(
+            state.drawing().map_err(io::Error::other)?.text.as_bytes(),
+        )),
+    )?;
+    if let Some(svg) = levels {
+        check("floor_plan", "drawings/分层图.svg", Some(sha256(svg)))?;
+    }
+    if let Some(hash) = state
+        .wire_sha256
+        .as_ref()
+        .filter(|_| state.frame_review.is_some())
+    {
+        check("wire_preview", "drawings/线框图.png", Some(hash.clone()))?;
+    }
+    if files.contains_key("measurements") || !m["measurements"].is_null() {
+        if m["measurements"] != "measurements.json" {
+            return Err(bad());
+        }
+        check("measurements", "measurements.json", None)?;
+    }
+    if state.require_pair
+        || files.contains_key("workbench_schematic")
+        || files.contains_key("workbench_regions")
+    {
+        if !structure {
+            return Err(bad());
+        }
+        let (a, b) = crate::pair::encode(
+            model,
+            &state.session,
+            revision,
+            !state.block_revisions.is_empty(),
+        )
+        .map_err(io::Error::other)?;
+        check(
+            "workbench_schematic",
+            "workbench/building.schem",
+            Some(sha256(&a)),
+        )?;
+        check(
+            "workbench_regions",
+            "workbench/building.regions.json",
+            Some(sha256(&b)),
+        )?;
+    }
+    if files.len() != n || hashes.len() != n {
+        return Err(bad());
+    }
+    Ok(())
 }

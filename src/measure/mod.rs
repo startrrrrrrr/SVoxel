@@ -17,6 +17,8 @@ pub(crate) struct Snapshot {
     pub text: String,
     pub unified: bool,
     pub solid: bool,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub block_revisions: Vec<crate::edits::Batch>,
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -55,6 +57,11 @@ enum Query {
         compare: bool,
     },
     Walk(walk::Walk),
+    Cell {
+        at: crate::Cell,
+        #[serde(default)]
+        neighbors: bool,
+    },
     Solid {
         space: Option<String>,
     },
@@ -288,6 +295,23 @@ fn query(q: Query, s: &Scene, solid: bool, previous: Option<Baseline<'_>>) -> Re
             }
             w.run(&s.model)?
         }
+        Query::Cell { at, neighbors } => {
+            crate::edits::check_cell(at)?;
+            let read = |p| json!({"at":p, "block":s.model.cell_state(p)});
+            let mut result = read(at);
+            if neighbors {
+                let mut adjacent = Vec::with_capacity(6);
+                for axis in 0..3 {
+                    for step in [-1, 1] {
+                        let mut p = at;
+                        p[axis] += step;
+                        adjacent.push(read(p));
+                    }
+                }
+                result["neighbors"] = Value::Array(adjacent);
+            }
+            result
+        }
         Query::Solid { space } => {
             if !solid {
                 return Err("实体占格测量需要实体预览".into());
@@ -337,6 +361,7 @@ pub(crate) fn run(
     text: &str,
     unified: bool,
     solid: bool,
+    edits: &[crate::edits::Batch],
     previous: Option<&Snapshot>,
 ) -> Result<String> {
     let req: Request = serde_json::from_str(input.trim_start_matches('\u{feff}'))
@@ -347,7 +372,7 @@ pub(crate) fn run(
     if !(1..=32).contains(&req.queries.len()) {
         return Err("每次测量需要 1–32 项查询".into());
     }
-    let s = Scene::new(text, unified, solid)?;
+    let s = Scene::new(text, unified, solid, edits)?;
     let compare = req.queries.iter().any(|q| {
         matches!(
             q,
@@ -358,7 +383,7 @@ pub(crate) fn run(
     });
     let older = previous
         .filter(|_| compare)
-        .map(|p| Scene::new(&p.text, p.unified, p.solid && solid))
+        .map(|p| Scene::new(&p.text, p.unified, p.solid && solid, &p.block_revisions))
         .transpose()?;
     let previous = previous.zip(older.as_ref());
     let mut result = Vec::new();

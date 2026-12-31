@@ -311,3 +311,39 @@ fn skipping_the_sheet_preserves_geometry_materials_and_bounds() {
         }
     }
 }
+
+#[test]
+fn workbench_uses_the_production_grid_and_materials_for_all_surface_examples() {
+    for source in [
+        include_str!("../../examples/surfaces/01_planar.json"),
+        include_str!("../../examples/surfaces/02_ruled.json"),
+        include_str!("../../examples/surfaces/03_revolve.json"),
+        include_str!("../../examples/surfaces/04_coons.json"),
+        include_str!("../../examples/surfaces/05_shared_roof.json"),
+        ROOF,
+    ] {
+        let mut local: Value = serde_json::from_str(source).unwrap();
+        for key in [
+            "schema",
+            "target",
+            "session",
+            "drawing_id",
+            "request",
+            "concept",
+            "plan",
+        ] {
+            local.as_object_mut().unwrap().remove(key);
+        }
+        for stage in [Target::Structure, Target::Frame] {
+            if stage == Target::Frame {
+                local.as_object_mut().unwrap().remove("faces");
+            }
+            let expected = render(source, stage, false).unwrap().0;
+            let cells = crate::rasterize_local(&local.to_string()).unwrap();
+            assert_eq!(cells.len(), expected.block_count);
+            for (position, block) in cells {
+                assert_eq!(expected.cell_state(position), block.as_ref());
+            }
+        }
+    }
+}

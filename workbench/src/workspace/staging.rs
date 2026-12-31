@@ -1,0 +1,121 @@
+//! 每个预写文件都有独占凭据，锁外准备也受保护。旧文件和未知来源一律不动。
+use super::{key, Workspace};
+use std::{
+    fs::{self, File, OpenOptions},
+    io::{self, Read, Write},
+    path::{Path, PathBuf},
+};
+
+pub(super) struct Lease {
+    file: File,
+    path: PathBuf,
+}
+
+pub(super) fn regular(path: &Path, dir: bool) -> bool {
+    use std::os::windows::fs::MetadataExt;
+    fs::symlink_metadata(path).is_ok_and(|m| {
+        m.file_attributes() & 0x400 == 0 && if dir { m.is_dir() } else { m.is_file() }
+    })
+}
+
+impl Lease {
+    pub(super) fn reserve(dir: &Path) -> io::Result<(Self, PathBuf)> {
+        let id = key();
+        let folder = dir
+            .file_name()
+            .and_then(|s| s.to_str())
+            .ok_or(io::ErrorKind::InvalidInput)?;
+        let path = dir
+            .parent()
+            .ok_or(io::ErrorKind::InvalidInput)?
+            .join(format!(".svx-{folder}-{id}.lease"));
+        let mut file = OpenOptions::new()
+            .create_new(true)
+            .read(true)
+            .write(true)
+            .open(&path)?;
+        file.try_lock().map_err(io::Error::other)?;
+        file.write_all(id.as_bytes())?;
+        Ok((Self { file, path }, dir.join(format!(".{id}.staging"))))
+    }
+}
+
+impl Drop for Lease {
+    fn drop(&mut self) {
+        let _ = fs::remove_file(&self.path);
+        let _ = self.file.unlock();
+    }
+}
+
+impl Workspace {
+    pub fn reap_staging(&self) {
+        let Ok(entries) = fs::read_dir(&self.dir) else {
+            return;
+        };
+        for entry in entries.flatten() {
+            let file = entry.path();
+            let Some(name) = file
+                .file_name()
+                .and_then(|s| s.to_str())
+                .and_then(|s| s.strip_prefix(".svx-"))
+                .and_then(|s| s.strip_suffix(".lease"))
+            else {
+                continue;
+            };
+            let Some((part, id)) = name.split_once('-') else {
+                continue;
+            };
+            if !matches!(part, "batches" | "revisions")
+                || id.len() > 96
+                || id.split('-').count() != 3
+                || !id
+                    .split('-')
+                    .all(|s| !s.is_empty() && s.bytes().all(|b| b.is_ascii_hexdigit()))
+                || !regular(&file, false)
+            {
+                continue;
+            }
+            let folder = self.dir.join(part);
+            if !regular(&folder, true) {
+                continue;
+            }
+            let p = folder.join(format!(".{id}.staging"));
+            let Ok(mut f) = OpenOptions::new().read(true).write(true).open(&file) else {
+                continue;
+            };
+            // 进程异常退出时 Windows 会释放锁。新建凭据还没有写入完整编号时也不能清理。
+            if !f.metadata().is_ok_and(|m| m.len() == id.len() as u64) || f.try_lock().is_err() {
+                continue;
+            }
+            let mut marker = String::new();
+            if (&mut f).take(100).read_to_string(&mut marker).is_err() || marker != id {
+                continue;
+            }
+            if part == "batches" && regular(&p, false) {
+                let _ = fs::remove_file(&p);
+            }
+            if part == "revisions" && regular(&p, true) {
+                let Ok(files) = fs::read_dir(&p) else {
+                    continue;
+                };
+                if !files.into_iter().all(|v| {
+                    v.is_ok_and(|e| {
+                        matches!(
+                            e.file_name().to_str(),
+                            Some("building.schem" | "building.regions.json")
+                        ) && regular(&e.path(), false)
+                    })
+                }) {
+                    continue;
+                }
+                for n in ["building.schem", "building.regions.json"] {
+                    let _ = fs::remove_file(p.join(n));
+                }
+                let _ = fs::remove_dir(&p);
+            }
+            if matches!(fs::symlink_metadata(&p),Err(e) if e.kind()==io::ErrorKind::NotFound) {
+                let _ = fs::remove_file(&file);
+            }
+        }
+    }
+}

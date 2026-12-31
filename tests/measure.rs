@@ -120,6 +120,89 @@ fn walk_uses_merge_instead_of_space_labels() {
     assert!(!j.exec(&["--measure", "q.json"]));
 }
 #[test]
+fn cell_revisions_drive_openings_walk_diff_and_archived_measurements() {
+    let (j, d) = init(include_str!("../examples/space_house.json"));
+    show(&j, &d);
+    let cell = json!({"op":"cell","at":[12,1,8],"neighbors":true});
+    let wall = json!({"op":"describe","object":"boundary:一层/中墙"});
+    let walk = json!({"op":"walk","min":[11,1,8],"max":[13,1,8],"from":[11,1,8],
+        "to":[13,1,8],"width":1,"height":2,"step":0});
+    review(&j, "approve");
+    let orig = read(&j, json!([cell, wall, walk]));
+    assert_eq!(orig["results"][0]["block"], "minecraft:air");
+    assert_eq!(orig["results"][0]["neighbors"].as_array().unwrap().len(), 6);
+    assert_eq!(orig["results"][2]["reachable"], true);
+    let edit = |from: &str, to: &str| {
+        j.write(
+            "review.json",
+            json!({"decision":"revise","revision":j.read(GEO)["revision"],
+            "reason":"按实际通路复核门洞","block_edits":[{"at":[12,1,8],"from":from,"to":to}]}),
+        );
+        assert!(j.submit());
+    };
+    edit("minecraft:air", "minecraft:glass");
+    let queries = json!([cell,wall,walk,{"op":"changes"},{"op":"solid"}]);
+    let mid = read(&j, queries.clone());
+    let r = &mid["results"];
+    assert_eq!(r[0]["block"], "minecraft:glass");
+    assert_eq!(r[0]["neighbors"], orig["results"][0]["neighbors"]);
+    assert_eq!(r[1]["detail"]["occupied_opening_cells"], 1);
+    assert_eq!(r[2]["reachable"], false);
+    assert_eq!(r[3]["previous_revision"], orig["revision"]);
+    assert_eq!(
+        r[3]["blocks"],
+        json!({"added":1,"removed":0,"material_changed":0})
+    );
+    assert_eq!(r[4]["occupied_volume"], j.read(GEO)["block_count"]);
+    let g = j.read(GEO);
+    let door = g["building"]["levels"][0]["boundaries"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|b| b["id"] == "中墙")
+        .unwrap();
+    assert_eq!(door["occupied_openings"], json!([[12, 1, 8]]));
+    edit("minecraft:glass", "minecraft:air");
+    let end = read(&j, queries.clone());
+    assert_eq!(end["results"][0], orig["results"][0]);
+    assert_eq!(end["results"][1]["detail"]["occupied_opening_cells"], 0);
+    assert_eq!(end["results"][2]["reachable"], true);
+    assert_eq!(end["results"][3]["previous_revision"], mid["revision"]);
+    assert_eq!(
+        end["results"][3]["blocks"],
+        json!({"added":0,"removed":1,"material_changed":0})
+    );
+    j.write(
+        "query.json",
+        json!({"queries":queries, "revision":end["revision"]}),
+    );
+    review(&j, "approve");
+    let dir = fs::read_dir(j.0.join("建筑库"))
+        .unwrap()
+        .next()
+        .unwrap()
+        .unwrap()
+        .path();
+    let asset = |name: &str| -> Value {
+        serde_json::from_slice(&fs::read(dir.join(name)).unwrap()).unwrap()
+    };
+    let manifest = asset("manifest.json");
+    assert_eq!(
+        manifest["audit_pointers"]["block_revisions"],
+        "/block_revisions"
+    );
+    assert_eq!(asset("measurements.json")["response"], end);
+    assert_eq!(
+        asset("output/SVoxel_frame.audit.json")["block_revisions"]
+            .as_array()
+            .unwrap()
+            .len(),
+        2
+    );
+    assert!(j.exec(&["--verify"]));
+}
+
+#[test]
 fn frame_measurement_cannot_bypass_workflow() {
     let j = Job::new();
     let args = ["--measure", "q.json"];
