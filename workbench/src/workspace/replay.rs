@@ -45,9 +45,7 @@ impl Step {
         Ok(hash(&data))
     }
     pub(super) fn check(&self) -> Result<()> {
-        if (!self.digest.is_empty() || self.after.starts_with("d-") || self.after.starts_with("s-"))
-            && self.digest != self.signature()?
-        {
+        if self.digest != self.signature()? {
             return Err(damaged("操作引用或差异摘要不符"));
         }
         Ok(())
@@ -85,7 +83,7 @@ fn replay_batch(pair: &Pair, overlay: &mut HashMap<Cell, String>, b: Batch) -> R
 }
 
 impl Workspace {
-    /// 取得当前逻辑版本。旧版完整修订可直接用作检查点，不改写已有文件。
+    /// 取得当前逻辑版本。仅允许已校验的初始稿和本工作区的检查点。
     pub(super) fn restore(&self) -> Result<(Pair, Span)> {
         let mut id = self.head.snapshot.clone();
         let mut stack = self.book.undo.clone();
@@ -108,20 +106,21 @@ impl Workspace {
             }
         }
         let p = child(&self.dir.join("revisions"), &id)?;
-        let mut pair =
-            if let ("base", Some(expected)) = (id.as_str(), self.head.base_sha256.as_ref()) {
-                let (pair, actual) = super::read_initial(&p)
-                    .map_err(|e| damaged(&format!("初始快照读取失败，{}", e.message)))?;
-                if &actual != expected {
-                    return Err(damaged(
-                        "初始快照与工作区创建时的文件摘要不符，请从同一份备份恢复",
-                    ));
-                }
-                pair
-            } else {
-                pair::read_for_edit(&p.join("building.schem"), &p.join("building.regions.json"))
-                    .map_err(|s| damaged(&format!("检查点 {id} 无法读取，{s}")))?
-            };
+        let mut pair = if id == "base" {
+            let (pair, actual) = super::read_initial(&p)
+                .map_err(|e| damaged(&format!("初始快照读取失败，{}", e.message)))?;
+            if actual != self.head.base_sha256 {
+                return Err(damaged(
+                    "初始快照与工作区创建时的文件摘要不符，请从同一份备份恢复",
+                ));
+            }
+            pair
+        } else if id.starts_with("s-") {
+            pair::read_for_edit(&p.join("building.schem"), &p.join("building.regions.json"))
+                .map_err(|s| damaged(&format!("检查点 {id} 无法读取，{s}")))?
+        } else {
+            return Err(damaged("未知检查点格式"));
+        };
         if let Some(expected) = id.strip_prefix("s-") {
             if hash(pair.info.pair_id.as_bytes()) != expected {
                 return Err(damaged("检查点所含稿号与操作记录不符"));

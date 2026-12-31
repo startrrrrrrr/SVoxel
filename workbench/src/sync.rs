@@ -63,7 +63,6 @@ impl App {
     pub fn connect(&mut self, dir: &Path, trace: bool) -> Result<(), String> {
         let ws = Workspace::open(dir).map_err(|e| e.message)?;
         let mut s = ws.scene(None).map_err(|e| e.message)?;
-        ws.reap_staging();
         // 先打开已提交稿。缺失的资源可在刷新后重新预览，绝不自动保留或替换方块。
         let preview_error = ws.refresh_candidate(&mut s).err().map(|e| e.message);
         let trace = if trace {
@@ -79,12 +78,7 @@ impl App {
         };
         self.import.cancel();
         self.editing = true;
-        self.note = if ws.head.base_sha256.is_none() {
-            "旧工作区 · 初始快照来源未核实"
-        } else {
-            "已连接共享工作区"
-        }
-        .into();
+        self.note = "已连接共享工作区".into();
         self.session = Some(Session {
             monitor: workspace::presence::Monitor::new(&ws),
             copied_until: None,

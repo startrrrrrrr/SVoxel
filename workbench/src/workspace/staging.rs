@@ -18,17 +18,35 @@ pub(super) fn regular(path: &Path, dir: bool) -> bool {
     })
 }
 
+pub(super) fn remove_pair(path: &Path) -> io::Result<()> {
+    for name in ["building.schem", "building.regions.json"] {
+        match fs::remove_file(path.join(name)) {
+            Err(e) if e.kind() == io::ErrorKind::NotFound => (),
+            r => r?,
+        }
+    }
+    fs::remove_dir(path)
+}
+
 impl Lease {
     pub(super) fn reserve(dir: &Path) -> io::Result<(Self, PathBuf)> {
-        let id = key();
         let folder = dir
             .file_name()
             .and_then(|s| s.to_str())
             .ok_or(io::ErrorKind::InvalidInput)?;
-        let path = dir
-            .parent()
-            .ok_or(io::ErrorKind::InvalidInput)?
-            .join(format!(".svx-{folder}-{id}.lease"));
+        Self::acquire(
+            dir.parent().ok_or(io::ErrorKind::InvalidInput)?,
+            folder,
+            dir,
+        )
+    }
+    // 访问记录和心跳不使用工作区写锁，也独立登记暂存，强停后不会残留随机 tmp。
+    pub(super) fn auxiliary(root: &Path) -> io::Result<(Self, PathBuf)> {
+        Self::acquire(root, "aux", root)
+    }
+    fn acquire(root: &Path, folder: &str, dir: &Path) -> io::Result<(Self, PathBuf)> {
+        let id = key();
+        let path = root.join(format!(".svx-{folder}-{id}.lease"));
         let mut file = OpenOptions::new()
             .create_new(true)
             .read(true)
@@ -65,7 +83,7 @@ impl Workspace {
             let Some((part, id)) = name.split_once('-') else {
                 continue;
             };
-            if !matches!(part, "batches" | "revisions")
+            if !matches!(part, "batches" | "revisions" | "aux")
                 || id.len() > 96
                 || id.split('-').count() != 3
                 || !id
@@ -75,7 +93,11 @@ impl Workspace {
             {
                 continue;
             }
-            let folder = self.dir.join(part);
+            let folder = if part == "aux" {
+                self.dir.clone()
+            } else {
+                self.dir.join(part)
+            };
             if !regular(&folder, true) {
                 continue;
             }
@@ -91,7 +113,7 @@ impl Workspace {
             if (&mut f).take(100).read_to_string(&mut marker).is_err() || marker != id {
                 continue;
             }
-            if part == "batches" && regular(&p, false) {
+            if part != "revisions" && regular(&p, false) {
                 let _ = fs::remove_file(&p);
             }
             if part == "revisions" && regular(&p, true) {
@@ -108,10 +130,7 @@ impl Workspace {
                 }) {
                     continue;
                 }
-                for n in ["building.schem", "building.regions.json"] {
-                    let _ = fs::remove_file(p.join(n));
-                }
-                let _ = fs::remove_dir(&p);
+                let _ = remove_pair(&p);
             }
             if matches!(fs::symlink_metadata(&p),Err(e) if e.kind()==io::ErrorKind::NotFound) {
                 let _ = fs::remove_file(&file);

@@ -1,6 +1,10 @@
-# SVoxel 1.3.0
+# SVoxel 1.3.1
 
 **Source Available · Free for Non-Commercial Use**
+
+**共享工作区升级**　仅支持当前版工作区。升级前请先在现有工具中复核未处理候选，用“成对另存”导出同稿的 `.schem` 和 `.regions.json`，并备份完整工作区。解压新包到空目录，用这两个文件新建工作区。只迁移已保存的建筑和分区，锁区、授权、待审候选和撤销记录不随文件对迁移。工作台与 AI 命令端必须使用同一份新版程序。
+
+**Version 1.3.1** supports the current workspace format only. Save the reviewed building as a matching `.schem` and `.regions.json` pair before switching. Import both into a new workspace. Locks, grants, pending proposals and edit history remain in the original workspace.
 
 [下载 / Releases](https://github.com/startrrrrrrr/SVoxel/releases) · [快速开始 / Guide](GUIDE.md) · [3D 工作台 / Workbench](workbench/README.md) · [建筑展示 / Gallery](docs/gallery.md) · [几何架构](docs/architecture.md) · [模型实测](docs/model-evaluation.md) · [版本记录](CHANGELOG.md) · [License](LICENSE)
 
@@ -38,7 +42,7 @@
 
 Windows x64 · Minecraft Java 1.21.1 · Sponge Schematic v3
 
-本页对应 **1.3.0 源码**。如需直接运行，请在 [Releases](https://github.com/startrrrrrrr/SVoxel/releases) 选择带有 `SVoxelWB.exe` 的 Windows x64 附件，完整解压到可写目录。附件提供的功能以对应发行说明为准。GitHub 自动生成的 Source code 压缩包需要[自行编译](GUIDE.md#从源码编译)。
+本页对应 **1.3.1 源码**。如需直接运行，请在 [Releases](https://github.com/startrrrrrrr/SVoxel/releases) 选择带有 `SVoxelWB.exe` 的 Windows x64 附件，完整解压到可写目录。附件提供的功能以对应发行说明为准。GitHub 自动生成的 Source code 压缩包需要[自行编译](GUIDE.md#从源码编译)。
 
 | 你想做什么 | 打开哪个程序 | 从哪里开始 |
 | --- | --- | --- |
@@ -83,7 +87,7 @@ Windows x64 · Minecraft Java 1.21.1 · Sponge Schematic v3
 - [点、线、面怎样变成方块](docs/architecture.md)沿屋檐示例解释[几何测量](几何测量.md)和实际占格。
 - [模型实测](docs/model-evaluation.md)对照流程交付、委托验收和同一道场的两种实现。
 - [工作台验收](workbench/qa/README.md#回归结果)记录本次测试的覆盖范围、结果和限制。
-- [版本记录与附件校验](CHANGELOG.md)记录 1.0.0 至 1.3.0 的演进与迁移建议。
+- [版本记录与附件校验](CHANGELOG.md)记录 1.0.0 至 1.3.1 的演进与迁移建议。
 
 ## 开发与致谢 · Credits
 

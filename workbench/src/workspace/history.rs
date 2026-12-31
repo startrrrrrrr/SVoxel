@@ -3,10 +3,11 @@
 use super::{child, err, load, Ledger, Path, Result, Step};
 use serde::{Deserialize, Serialize};
 
-#[derive(Clone, Serialize, Deserialize)]
+#[derive(Clone, Default, Serialize, Deserialize)]
 #[serde(untagged)]
 pub enum History {
-    Array(Vec<Step>),
+    #[default]
+    Empty,
     Top {
         depth: usize,
         step: Box<Step>,
@@ -14,40 +15,23 @@ pub enum History {
     },
 }
 
-impl Default for History {
-    fn default() -> Self {
-        Self::Array(Vec::new())
-    }
-}
-
 impl History {
     pub fn len(&self) -> usize {
         match self {
-            Self::Array(v) => v.len(),
+            Self::Empty => 0,
             Self::Top { depth, .. } => *depth,
         }
     }
 
     pub fn last(&self) -> Option<&Step> {
         match self {
-            Self::Array(v) => v.last(),
+            Self::Empty => None,
             Self::Top { step, .. } => Some(step),
         }
     }
 
-    /// 首次读旧稿只在内存里折叠数组。后续利用原事件和长度取回旧栈的前缀。
-    pub(super) fn normalize(&mut self, record: &str) -> Result<()> {
+    pub(super) fn validate(&self) -> Result<()> {
         match self {
-            Self::Array(v) => {
-                let depth = v.len();
-                if let Some(step) = v.pop() {
-                    *self = Self::Top {
-                        depth,
-                        step: Box::new(step),
-                        older: (depth > 1).then(|| record.into()),
-                    };
-                }
-            }
             Self::Top { depth, older, .. } if *depth == 0 || older.is_some() != (*depth > 1) => {
                 return Err(err("DAMAGED", "历史层数与引用不一致"));
             }
@@ -77,10 +61,7 @@ impl History {
         if let Some(id) = older {
             let book: Ledger = load(&child(&dir.join("events"), id)?)?;
             prev = if redo { book.redo } else { book.undo };
-            if let Self::Array(v) = &mut prev {
-                v.truncate(*depth - 1);
-            }
-            prev.normalize(id)?;
+            prev.validate()?;
             if prev.len() != *depth - 1 {
                 return Err(err("DAMAGED", "历史记录层数不符"));
             }

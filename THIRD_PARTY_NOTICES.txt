@@ -1,4 +1,4 @@
-SVoxel 1.3.0  |  Rust dependencies and build tools (Windows x64)
+SVoxel 1.3.1  |  Rust dependencies and build tools (Windows x64)
 
 The built-in block table contains identifiers and states from the Minecraft Java 1.21.1 data generator report (DataVersion 3955). No game textures or mod JARs are bundled.
 

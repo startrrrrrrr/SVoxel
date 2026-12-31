@@ -12,6 +12,7 @@ mod query;
 mod replay;
 mod request;
 mod staging;
+mod transaction;
 use crate::{
     editor::{Area, Bounds, Counts, Edit, Lock, AIR},
     scene::Scene,
@@ -146,7 +147,8 @@ fn store(path: &Path, value: &impl Serialize) -> Result<()> {
     if bytes.len() > 128 << 20 {
         return Err(err("LIMIT", "工作区记录过大"));
     }
-    let tmp = path.with_file_name(format!(".{}.tmp", key()));
+    let (_lease, tmp) =
+        staging::Lease::auxiliary(path.parent().ok_or_else(|| err("IO", "状态目录无效"))?)?;
     let res = persist(&tmp, &bytes).and_then(|_| Ok(fs::rename(&tmp, path)?));
     if res.is_err() {
         let _ = fs::remove_file(tmp);
@@ -159,8 +161,14 @@ struct Receipt {
     fingerprint: String,
     reply: Value,
 }
+const FORMAT: &str = "svoxel.workspace.v2";
+
 #[derive(Serialize, Deserialize, Clone)]
+#[serde(deny_unknown_fields)]
 pub struct Head {
+    schema: String,
+    // 即使格式未变，也不允许其他发行版本重写此工作区。
+    workbench_version: String,
     pub workspace_id: String,
     pub rev: u64,
     pub seq: u64,
@@ -171,10 +179,10 @@ pub struct Head {
     pub last_action: String,
     pub source_pair: String,
     // 窗口另存时稿号会重建。绑定实际写入的两份字节，不能只比较方块数或导入前的稿号。
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub base_sha256: Option<[String; 2]>,
+    pub base_sha256: [String; 2],
+    // v1 必须读取 record。更换必填键，使已发布的旧 EXE 在写入前也会拒绝 v2。
+    #[serde(rename = "active_record")]
     pub record: String,
-    #[serde(default, skip_serializing_if = "archive::Archive::empty")]
     archive: archive::Archive,
 }
 #[derive(Clone, Serialize, Deserialize)]
@@ -186,11 +194,12 @@ pub struct Step {
     batch: Option<String>,
     diff: Option<Counts>,
     // 操作编号会被每份回执引用。完整校验值仅保存在历史中，保持外部编号简短。
-    #[serde(default, skip_serializing_if = "String::is_empty")]
     digest: String,
 }
 #[derive(Clone, Default, Serialize, Deserialize)]
 pub struct Ledger {
+    // 绑定本次发布的全部头字段，包括归档尾指针和等候归档的事件。
+    head_digest: String,
     pub locks: Vec<Lock>,
     pub grant: Option<Area>,
     pub undo: History,
@@ -354,9 +363,7 @@ impl Drop for Prepared {
             return;
         }
         if self.pair {
-            let _ = fs::remove_file(self.path.join("building.schem"));
-            let _ = fs::remove_file(self.path.join("building.regions.json"));
-            let _ = fs::remove_dir(&self.path);
+            let _ = staging::remove_pair(&self.path);
         } else {
             let _ = fs::remove_file(&self.path);
         }
@@ -369,6 +376,16 @@ pub struct Workspace {
     pub head: Head,
     pub book: Ledger,
 }
+impl Head {
+    fn supported(&self) -> bool {
+        self.schema == FORMAT && self.workbench_version == env!("CARGO_PKG_VERSION")
+    }
+
+    fn signature(&self) -> Result<String> {
+        Ok(hash(&serde_json::to_vec(self).map_err(|e| e.to_string())?))
+    }
+}
+
 const MOD_REFRESH: &str = "mods-refresh.json";
 impl Workspace {
     // 信号独立于建筑版本，不记录进撤销栈。
@@ -376,16 +393,47 @@ impl Workspace {
         store(&self.dir.join(MOD_REFRESH), &key())
     }
     pub fn peek(dir: &Path) -> Result<Head> {
-        load(&dir.join("state.json"))
+        let data = bytes(&dir.join("state.json"), 1 << 20)?;
+        match serde_json::from_slice::<Head>(&data) {
+            Ok(h) if h.supported() => Ok(h),
+            Err(_)
+                if !serde_json::from_slice::<Value>(&data).is_ok_and(|v| {
+                    v.get("record").is_some() && v.get("schema").is_none()
+                        || v.get("schema").is_some_and(|s| s != FORMAT)
+                }) =>
+            {
+                Err(err(
+                    "DAMAGED",
+                    "工作区头损坏或缺失必填字段，请从完整备份恢复",
+                ))
+            }
+            _ => Err(err(
+                "UNSUPPORTED_WORKSPACE",
+                "工作区格式或工作台版本不匹配。请使用同稿的 .schem 与 .regions.json 创建新工作区。",
+            )),
+        }
     }
     pub fn open(dir: &Path) -> Result<Self> {
         let head = Self::peek(dir)?;
-        Self::from_head(dir, head)
+        let w = if transaction::pending(dir)? {
+            let _lock = Self::guard(dir)?;
+            Self::read_current(dir)?
+        } else {
+            Self::from_head(dir, head)?
+        };
+        w.reap_staging();
+        Ok(w)
+    }
+    fn read_current(dir: &Path) -> Result<Self> {
+        Self::from_head(dir, Self::peek(dir)?)
     }
     pub fn from_head(dir: &Path, head: Head) -> Result<Self> {
-        let mut book: Ledger = load(&child(&dir.join("events"), &head.record)?)?;
-        book.undo.normalize(&head.record)?;
-        book.redo.normalize(&head.record)?;
+        let book: Ledger = load(&child(&dir.join("events"), &head.record)?)?;
+        if book.head_digest != head.signature()? {
+            return Err(err("DAMAGED", "工作区头与事件不匹配，归档和历史保持原样"));
+        }
+        book.undo.validate()?;
+        book.redo.validate()?;
         book.check_snapshot(&head.snapshot)?;
         for area in book.locks.iter().map(|l| &l.area).chain(book.grant.iter()) {
             area.bounds.validate()?;
@@ -418,6 +466,9 @@ impl Workspace {
                 }
                 Err(_) => return Err(err("BUSY", "工作区写入繁忙，当前操作未提交，请稍后重试")),
             }
+        }
+        if transaction::pending(dir)? {
+            transaction::recover(&Self::read_current(dir)?)?;
         }
         Ok(f)
     }
@@ -481,18 +532,21 @@ impl Workspace {
     }
     fn check_head(&self) -> Result<()> {
         let next = Self::peek(&self.dir)?;
-        if next.workspace_id != self.head.workspace_id || next.record != self.head.record {
+        if next.signature()? != self.head.signature()? {
             return Err(err("STALE", "工作区已更新，请重读并确认候选和版本"));
         }
         Ok(())
     }
-    fn publish(&self) -> Result<u64> {
+    fn publish(&mut self) -> Result<u64> {
+        self.book.head_digest = self.head.signature()?;
         let event = child(&self.dir.join("events"), &self.head.record)?;
         if event.try_exists()? {
             return Err(err("EXISTS", "操作记录已存在"));
         }
-        store(&event, &self.book)?;
-        if let Err(e) = store(&self.dir.join("state.json"), &self.head) {
+        transaction::store_locked(&self.dir, &event, &self.book)?;
+        if let Err(e) =
+            transaction::store_locked(&self.dir, &self.dir.join("state.json"), &self.head)
+        {
             let _ = fs::remove_file(&event);
             return Err(e);
         }
@@ -502,14 +556,14 @@ impl Workspace {
         if let Some(r) = &self.book.receipt {
             let p = Self::receipt_path(&self.dir, &r.id);
             if !p.try_exists()? {
-                store(&p, r)?
+                transaction::store_locked(&self.dir, &p, r)?
             }
         }
         Ok(())
     }
     pub fn info(&self) -> Value {
         json!({"ok":true,"workspace_id":self.head.workspace_id,"rev":self.head.rev,"seq":self.head.seq,
-            "base_binding":if self.head.base_sha256.is_some(){"sha256"}else{"legacy_unverified"},"pair_id":self.head.source_pair,"candidate_id":self.head.candidate_id,"candidate_actor":self.book.candidate_actor,
+            "workspace_schema":FORMAT,"workbench_version":self.head.workbench_version,"base_binding":"sha256","pair_id":self.head.source_pair,"candidate_id":self.head.candidate_id,"candidate_actor":self.book.candidate_actor,
             "diff":self.book.counts,"last_diff":self.book.last_diff,"committed_non_air":self.book.committed,"last_actor":self.head.last_actor,"last_action":self.head.last_action,
             "undo_id":self.book.undo.last().map(|s|&s.id),"redo_id":self.book.redo.last().map(|s|&s.id),
             "access":if self.book.grant.is_some(){"scoped"}else{"preview_only"}})
@@ -573,6 +627,8 @@ impl Workspace {
         let mut w = Self {
             dir: dir.to_path_buf(),
             head: Head {
+                schema: FORMAT.into(),
+                workbench_version: env!("CARGO_PKG_VERSION").into(),
                 workspace_id: key(),
                 rev: 0,
                 seq: 0,
@@ -586,7 +642,7 @@ impl Workspace {
                 }
                 .into(),
                 source_pair: pair.info.pair_id.clone(),
-                base_sha256: Some(digests),
+                base_sha256: digests,
                 record: key(),
                 archive: Default::default(),
             },
@@ -959,7 +1015,9 @@ impl Workspace {
     // req 只能由命令入口创建；窗口保留本地已显示的 seq，避免误批后来替换的候选。
     fn mutate(&self, cmd: Change, req: Option<(&str, &str)>) -> Result<Value> {
         let mut next = self.clone();
-        self.reap_staging();
+        if req.is_none() {
+            self.reap_staging();
+        }
         let mut staged = next.apply(cmd, req.is_some())?;
         let mut reply = next.info();
         if let Some((id, fp)) = req {
@@ -971,25 +1029,22 @@ impl Workspace {
             });
         }
         let _lock = Self::guard(&self.dir)?;
-        let current = Self::open(&self.dir)?;
+        let current = Self::read_current(&self.dir)?;
         if let Some((id, fp)) = req {
             if let Some(reply) = current.receipt(id, fp)? {
                 return Ok(reply);
             }
         }
         self.check_head()?;
+        current.check_archive()?;
         self.flush_receipt()?;
-        if let Some(item) = &mut staged {
-            item.install()?;
-        }
-        let stamp = next.publish_with_archive(self)?;
-        if let Some(item) = &mut staged {
-            item.published = true;
-        }
+        let stamp = next.publish_edit(self, staged.as_mut())?;
         // 在持锁期间补记索引改名完成的时刻。若此时中断，事件内仍有完整业务回执。
         if let Some(r) = next.book.receipt.as_mut() {
             r.reply["published_ns"] = json!(stamp.to_string());
-            if store(&Self::receipt_path(&self.dir, &r.id), r).is_ok() {
+            if transaction::store_locked(&self.dir, &Self::receipt_path(&self.dir, &r.id), r)
+                .is_ok()
+            {
                 return Ok(r.reply.clone());
             }
         }

@@ -30,7 +30,7 @@ fn id(r: &Request) -> Result<&str> {
         .filter(|s| !s.trim().is_empty() && s.len() <= 128)
         .ok_or_else(|| err("INVALID", "请提供 1…128 字节的 request_id"))
 }
-// 保留旧工作区对原始 JSON 的归一化规则，不能用补全缺省值的结构重新计算。
+// 按原始 JSON 做归一化，不能用补全缺省值的结构重新计算。
 // 只对写请求做这一步。类型检查仍直接读原文，以拒绝重复字段。
 fn fingerprint(raw: &[u8]) -> Result<String> {
     let v: Value = serde_json::from_slice(raw).map_err(|e| err("BAD_REQUEST", e.to_string()))?;
@@ -132,7 +132,7 @@ fn execute(dir: &Path, r: Request, raw: &[u8]) -> Result<Value> {
         {
             // 仅在通过工作区检查和请求号验证之后记录拒绝。读请求绝不占用写请求号。
             let _guard = Workspace::guard(dir)?;
-            let live = Workspace::open(dir)?;
+            let live = Workspace::read_current(dir)?;
             if live.head.workspace_id != w.head.workspace_id {
                 return Err(err("WORKSPACE", "目标工作区已更换"));
             }
@@ -140,7 +140,8 @@ fn execute(dir: &Path, r: Request, raw: &[u8]) -> Result<Value> {
                 return Ok(reply);
             }
             let result = failure(live.info(), Some(&request), f);
-            store(
+            transaction::store_locked(
+                dir,
                 &Workspace::receipt_path(dir, &request),
                 &Receipt {
                     id: request,
@@ -192,7 +193,7 @@ fn write(w: &Workspace, r: Request, request: &str, fp: &str) -> Result<Value> {
             let dest = parent.join(format!("SVoxel-r{}-{}", w.head.rev, &name[..24]));
             let copy = w.pair()?.prepare_copy(&dest)?;
             let _lock = Workspace::guard(dir)?;
-            let live = Workspace::open(dir)?;
+            let live = Workspace::read_current(dir)?;
             if let Some(reply) = live.receipt(request, fp)? {
                 return Ok(reply);
             }
@@ -203,7 +204,8 @@ fn write(w: &Workspace, r: Request, request: &str, fp: &str) -> Result<Value> {
             reply["exported_pair_id"] = json!(copy.pair_id);
             reply["exported_sha256"] = json!(copy.digests);
             let intent = Workspace::export_intent(dir, request);
-            store(
+            transaction::store_locked(
+                dir,
                 &intent,
                 &Receipt {
                     id: request.into(),

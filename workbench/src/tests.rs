@@ -679,7 +679,7 @@ mod shared {
             Workspace::open(&self.dir).unwrap()
         }
         fn ask(&self, mut req: Value) -> Value {
-            if req.get("base_rev").is_none() {
+            if req.get("base_rev").is_none() && req["op"] != "read" {
                 req["base_rev"] = json!(self.open().head.rev);
             }
             let path = self.dir.join("test.json");
@@ -1200,7 +1200,7 @@ mod shared {
         );
     }
     #[test]
-    fn compact_history_reads_legacy_arrays_and_supports_branching() {
+    fn compact_history_rejects_legacy_arrays_and_supports_branching() {
         let c = Case::new();
         let mut legacy = vec![];
         for x in [-12, -11, -10] {
@@ -1213,9 +1213,11 @@ mod shared {
         let event = c.dir.join("events").join(c.open().head.record);
         let mut data: Value = serde_json::from_slice(&std::fs::read(&event).unwrap()).unwrap();
         assert_eq!(data["undo"]["depth"], 3);
-        // 复原老式数组，确认新版首次读取不会改写旧事件。
+        // 格式隔离。旧历史数组不再隐式转换或覆盖本工作区。
+        let original = std::fs::read(&event).unwrap();
         data["undo"] = json!(legacy);
-        let original = serde_json::to_vec(&data).unwrap();
+        std::fs::write(&event, serde_json::to_vec(&data).unwrap()).unwrap();
+        assert_eq!(c.ask(json!({"op":"read"}))["code"], "DAMAGED");
         std::fs::write(&event, &original).unwrap();
         for cycle in 0..2 {
             for count in 1..=3 {
@@ -1534,7 +1536,7 @@ mod shared {
         assert_eq!(c.ask(json!({"op":"read"}))["code"], "DAMAGED");
     }
     #[test]
-    fn base_pair_is_bound_to_this_workspace_and_legacy_is_explicit() {
+    fn base_pair_and_initial_binding_are_mandatory() {
         let a = Case::new();
         let b = Case::new();
         let p = a.dir.join("revisions/base");
@@ -1546,11 +1548,55 @@ mod shared {
         let mut json: Value = serde_json::from_slice(&std::fs::read(&state).unwrap()).unwrap();
         json.as_object_mut().unwrap().remove("base_sha256");
         std::fs::write(&state, serde_json::to_vec(&json).unwrap()).unwrap();
+        assert_eq!(a.ask(json!({"op":"read"}))["code"], "DAMAGED");
+    }
+
+    #[test]
+    fn workspace_format_is_exclusive_and_archive_is_bound_to_event() {
+        let c = Case::new();
+        let state = c.dir.join("state.json");
+        let original = std::fs::read(&state).unwrap();
+        let head: Value = serde_json::from_slice(&original).unwrap();
+        assert_eq!(head["schema"], "svoxel.workspace.v2");
+        assert!(head.get("record").is_none());
         assert_eq!(
-            a.ask(json!({"op":"read"}))["base_binding"],
-            "legacy_unverified"
+            c.ask(json!({"op":"read"}))["workbench_version"],
+            env!("CARGO_PKG_VERSION")
         );
-        assert!(a.open().head.base_sha256.is_none());
+        assert_eq!(head["workbench_version"], env!("CARGO_PKG_VERSION"));
+        for action in 0..6 {
+            let mut altered = head.clone();
+            match action {
+                0 => {
+                    let map = altered.as_object_mut().unwrap();
+                    map.remove("schema");
+                    let id = map.remove("active_record").unwrap();
+                    map.insert("record".to_string(), id);
+                }
+                1 => altered["schema"] = json!("svoxel.workspace.future"),
+                2 => altered["workbench_version"] = json!("0.0.0"),
+                3 => {
+                    altered.as_object_mut().unwrap().remove("workbench_version");
+                }
+                4 => {
+                    altered.as_object_mut().unwrap().remove("archive");
+                }
+                _ => altered["archive"]["waiting"] = json!(["not-a-real-event"]),
+            }
+            let input = serde_json::to_vec(&altered).unwrap();
+            std::fs::write(&state, &input).unwrap();
+            assert_eq!(
+                c.ask(json!({"op":"read"}))["code"],
+                if action < 3 {
+                    "UNSUPPORTED_WORKSPACE"
+                } else {
+                    "DAMAGED"
+                }
+            );
+            assert_eq!(std::fs::read(&state).unwrap(), input);
+        }
+        std::fs::write(&state, &original).unwrap();
+        assert_eq!(c.open().head.seq, 0);
     }
 
     #[test]
@@ -1634,5 +1680,126 @@ mod shared {
         c.open().reap_staging();
         assert!(!orphan.exists());
         assert!(foreign.is_file());
+    }
+
+    fn manual_preview() -> Change {
+        let bounds = at(-11).bounds;
+        Change::Preview(
+            bounds,
+            vec![Edit {
+                at: bounds.min,
+                before: "minecraft:stone".into(),
+                after: "minecraft:glass".into(),
+            }],
+        )
+    }
+
+    #[test]
+    fn restart_reclaims_only_unpublished_batch_and_event() {
+        for visible in [false, true] {
+            let c = Case::new();
+            let other = c.dir.join("batches").join("foreign-file");
+            std::fs::write(&other, b"unrelated").unwrap();
+            let record = c.open().stop_publish_for_test(manual_preview(), visible);
+            let state = c.open();
+            assert_eq!(state.head.seq, u64::from(visible));
+            assert_eq!(state.head.candidate_id.is_some(), visible);
+            assert_eq!(c.dir.join("events").join(record).exists(), visible);
+            assert_eq!(
+                std::fs::read_dir(c.dir.join("batches")).unwrap().count(),
+                1 + usize::from(visible)
+            );
+            assert_eq!(std::fs::read(&other).unwrap(), b"unrelated");
+            assert!(!c.dir.join(".svx-publish.json").exists());
+            assert_eq!(c.open().head.seq, state.head.seq);
+        }
+    }
+
+    #[test]
+    fn restart_reclaims_only_uncommitted_checkpoint() {
+        let c = Case::new();
+        let mut before = "minecraft:stone";
+        let mut after = "minecraft:glass";
+        for _ in 0..31 {
+            c.put(at(-11).bounds.min, before, after);
+            std::mem::swap(&mut before, &mut after);
+        }
+        let p = c.preview("checkpoint", -11);
+        // 当前位置是玻璃，预期 stone 的请求必须被整笔拒绝。
+        assert_eq!(p["code"], "CONFLICT");
+        c.open()
+            .human(Change::Preview(
+                at(-11).bounds,
+                vec![Edit {
+                    at: at(-11).bounds.min,
+                    before: before.into(),
+                    after: after.into(),
+                }],
+            ))
+            .unwrap();
+        let w = c.open();
+        let cmd = || Change::Commit(w.head.candidate_id.clone().unwrap());
+        let record = w.stop_publish_for_test(cmd(), false);
+        assert_eq!(c.copies(), 2);
+        let reopen = c.open();
+        assert_eq!(c.copies(), 1);
+        assert_eq!(reopen.head.candidate_id, w.head.candidate_id);
+        assert!(!c.dir.join("events").join(record).exists());
+        reopen.human(cmd()).unwrap();
+        assert_eq!(c.copies(), 2);
+        assert_eq!(c.open().head.rev, 32);
+    }
+
+    #[test]
+    fn archive_rolls_back_before_publication_and_resumes_after_publication() {
+        let c = Case::new();
+        let mut first = Value::Null;
+        for i in 0..workspace::archive::GROUP {
+            let p = c.preview(&format!("try-{i}"), -11);
+            if i == 0 {
+                first = p.clone();
+            }
+            let r=c.ask(json!({"op":"discard","request_id":format!("drop-{i}"),"candidate_id":p["candidate_id"]}));
+            assert_eq!(r["ok"], true);
+        }
+        for visible in [false, true] {
+            c.open().stop_publish_for_test(manual_preview(), visible);
+            let w = c.open();
+            assert_eq!(w.head.candidate_id.is_some(), visible);
+            assert_eq!(c.preview("try-0", -11), first);
+            assert_eq!(c.open().head.seq, w.head.seq);
+            assert_eq!(
+                std::fs::read_dir(c.dir.join("receipts"))
+                    .unwrap()
+                    .flatten()
+                    .filter(|e| e.path().extension().is_some_and(|s| s == "zip"))
+                    .count(),
+                usize::from(visible)
+            );
+            assert_eq!(
+                std::fs::read_dir(c.dir.join("batches")).unwrap().count(),
+                if visible {
+                    1
+                } else {
+                    workspace::archive::GROUP
+                }
+            );
+        }
+    }
+
+    #[test]
+    fn malformed_transaction_does_not_delete_real_history() {
+        let c = Case::new();
+        let p = c.preview("a", -11);
+        let batch = c
+            .dir
+            .join("batches")
+            .join(p["candidate_id"].as_str().unwrap());
+        let old = std::fs::read(&batch).unwrap();
+        let mark = c.dir.join(".svx-publish.json");
+        std::fs::write(&mark, b"{}").unwrap();
+        assert_eq!(c.ask(json!({"op":"read"}))["code"], "DAMAGED");
+        assert_eq!(std::fs::read(batch).unwrap(), old);
+        assert!(mark.exists());
     }
 }
