@@ -85,6 +85,7 @@ fn resolve_design(design: Design) -> Result<Resolved> {
             serde_json::from_value(f).map_err(|e| format!("{label}，{e}"))
         })
         .collect::<Result<Vec<surface::Face>>>()?;
+    layout::validate_labels(&floors)?;
     let drawing = geometry.resolve(true)?;
     let mut frame = drawing.clone();
     frame.curves.retain(|c| !c.plan_only);
@@ -202,23 +203,6 @@ pub fn rasterize_local(
         faces,
         floors: Vec::new(),
     })?;
-    let ids: BTreeSet<_> = design
-        .drawing
-        .curves
-        .iter()
-        .filter_map(|c| c.id.as_deref())
-        .collect();
-    let mut paths = BTreeSet::new();
-    for path in &design.drawing.paths {
-        if path.id.is_empty() || !paths.insert(&path.id) || path.edges.is_empty() {
-            return Err(format!("局部路径需要唯一编号及边，检查 {}", path.id));
-        }
-        for edge in &path.edges {
-            if !ids.contains(edge.strip_prefix('-').unwrap_or(edge)) {
-                return Err(format!("路径 {} 找不到边 {edge}", path.id));
-            }
-        }
-    }
     let (model, ..) = construct(&design, solid, false)?;
     if model.blocks.is_empty() {
         return Err("局部几何未生成实体，未执行清除".into());

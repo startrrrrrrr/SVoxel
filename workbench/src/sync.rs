@@ -148,12 +148,7 @@ impl App {
     }
 
     pub fn change(&mut self, op: Change) -> Result<(), String> {
-        if self
-            .session
-            .as_ref()
-            .is_some_and(|l| l.preview_error.is_some())
-            && !matches!(op, Change::Discard(_) | Change::Grant(None))
-        {
+        if self.preview_failed() && !matches!(op, Change::Discard(_) | Change::Grant(None)) {
             return Err("候选无法载入，当前只读".into());
         }
         self.queue_write(move |ws| {

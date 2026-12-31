@@ -679,7 +679,12 @@ mod shared {
             Workspace::open(&self.dir).unwrap()
         }
         fn ask(&self, mut req: Value) -> Value {
-            if req.get("base_rev").is_none() && req["op"] != "read" {
+            if req.get("base_rev").is_none()
+                && !matches!(
+                    req["op"].as_str(),
+                    Some("read" | "measure" | "read_geometry" | "open_blank" | "open_pair")
+                )
+            {
                 req["base_rev"] = json!(self.open().head.rev);
             }
             let path = self.dir.join("test.json");
@@ -1090,6 +1095,124 @@ mod shared {
     }
 
     #[test]
+    fn unrelated_fields_never_create_candidates_or_reserve_request_ids() {
+        let c = Case::new();
+        let edit = json!({"at":[-11,-8,18],"before":"minecraft:stone","after":"minecraft:stone"});
+        for mut cmd in [
+            json!({"op":"preview","candidate_id":"bogus","box":at(-11).bounds,"edits":[edit]}),
+            json!({"op":"read","edits":[edit]}),
+            json!({"op":"measure","clear":[]}),
+            json!({"op":"discard","mode":"protect"}),
+            json!({"op":"read_geometry","box":at(-11).bounds}),
+            json!({"op":"export_pair","target_id":"wrong"}),
+            json!({"op":"open_blank","schematic":"stray"}),
+            json!({"op":"read","mode":"protect"}),
+        ] {
+            cmd["request_id"] = json!("same");
+            let reply = c.ask(cmd);
+            assert_eq!(reply["code"], "BAD_REQUEST", "{reply}");
+        }
+        assert_eq!(c.ask(json!({"op":"read","base_rev":0}))["ok"], true);
+        assert_eq!(c.ask(json!({"op":"read","base_rev":1}))["code"], "STALE");
+        let same = json!({"op":"preview","request_id":"same","box":at(-11).bounds,"edits":[edit]});
+        assert_eq!(c.ask(same.clone())["code"], "NO_CHANGE");
+        assert_eq!(c.ask(same)["code"], "NO_CHANGE");
+        assert_eq!(c.open().head.seq, 0);
+        assert_eq!(c.preview("real", -11)["ok"], true);
+    }
+
+    #[test]
+    fn temporary_and_persistent_windows_locks_preserve_request_identity() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let c = Case::new();
+        let hold = || {
+            std::fs::OpenOptions::new()
+                .read(true)
+                .share_mode(1)
+                .open(c.dir.join("state.json"))
+                .unwrap()
+        };
+        let lock = hold();
+        let busy = c.preview("locked", -11);
+        assert!(
+            matches!(busy["code"].as_str(), Some("IO" | "BUSY")),
+            "{busy}"
+        );
+        assert!(busy["error"].as_str().unwrap().contains("state.json"));
+        drop(lock);
+        assert_eq!(c.open().head.seq, 0);
+        let lock = hold();
+        let done = std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(40));
+            drop(lock);
+        });
+        let result = c.preview("locked", -11);
+        done.join().unwrap();
+        assert_eq!(result["ok"], true, "{result}");
+        assert_eq!(c.preview("locked", -11), result);
+        assert_eq!(c.open().head.seq, 1);
+    }
+
+    #[test]
+    fn rejected_requests_share_bounded_pages_and_replay_after_restart() {
+        let c = Case::blank();
+        let stale = |i| json!({"op":"discard","base_rev":4,"request_id":format!("stale-{i}"),"candidate_id":"x"});
+        let replies: Vec<_> = (0..192).map(|i| c.ask(stale(i))).collect();
+        assert!(replies.iter().all(|r| r["code"] == "STALE"));
+        let dir = c.dir.join("receipts");
+        let pages: Vec<_> = std::fs::read_dir(&dir)
+            .unwrap()
+            .map(|e| e.unwrap().path())
+            .collect();
+        assert!(pages.len() <= 16);
+        assert_eq!(c.open().head.seq, 0);
+        for (i, expected) in replies.iter().enumerate() {
+            assert_eq!(c.ask(stale(i)), *expected);
+        }
+        let mut changed = stale(1);
+        changed["base_rev"] = json!(0);
+        assert_eq!(c.ask(changed)["code"], "REQUEST_REUSED");
+        let path = &pages[0];
+        let raw = std::fs::read(path).unwrap();
+        std::fs::write(path, b"broken").unwrap();
+        assert!((0..192).any(|i| c.ask(stale(i))["code"] == "DAMAGED"));
+        assert_eq!(std::fs::read(path).unwrap(), b"broken");
+        std::fs::write(path, &raw[..raw.len() - 1]).unwrap();
+        assert!((0..192).any(|i| c.ask(stale(i))["code"] == "DAMAGED"));
+        std::fs::remove_file(path).unwrap();
+        assert!((0..192).any(|i| c.ask(stale(i))["code"] == "DAMAGED"));
+        assert!(!path.exists());
+        std::fs::write(path, raw).unwrap();
+        std::fs::remove_file(c.dir.join("rejections.json")).unwrap();
+        assert_eq!(c.ask(stale(193))["code"], "DAMAGED");
+        assert_eq!(c.open().head.seq, 0);
+    }
+
+    #[test]
+    fn refusal_page_overflow_keeps_both_generations_addressable() {
+        let c = Case::blank();
+        let ids: Vec<_> = (0..)
+            .map(|i| format!("overflow-{i}"))
+            .filter(|s| svoxel::sha256(s.as_bytes()).starts_with('0'))
+            .take(65)
+            .collect();
+        let req =
+            |id: &str| json!({"op":"discard","base_rev":1,"request_id":id,"candidate_id":"x"});
+        for id in &ids {
+            assert_eq!(c.ask(req(id))["code"], "STALE");
+        }
+        assert_eq!(
+            std::fs::read_dir(c.dir.join("receipts")).unwrap().count(),
+            2
+        );
+        for id in &ids {
+            let mut request = req(id);
+            request["base_rev"] = json!(0);
+            assert_eq!(c.ask(request)["code"], "REQUEST_REUSED");
+        }
+    }
+
+    #[test]
     fn invalid_writes_are_replayed_and_reads_never_reserve_ids() {
         let c = Case::new();
         let bad = json!({"op":"preview","request_id":"bad","box":at(-11).bounds,
@@ -1119,6 +1242,114 @@ mod shared {
         );
     }
 
+    #[test]
+    fn successful_replays_cannot_cross_workspaces_or_recreate_dropped_previews() {
+        let a = Case::new();
+        let b = Case::new();
+        let path = |c: &Case| c.dir.join("receipts").join(svoxel::sha256(b"same"));
+        for c in [&a, &b] {
+            let p = c.preview("same", -11);
+            assert_eq!(
+                c.ask(json!({"op":"discard","request_id":"d","candidate_id":p["candidate_id"]}))
+                    ["ok"],
+                true
+            );
+            assert_eq!(c.preview("same", -11), p);
+        }
+        std::fs::copy(path(&a), path(&b)).unwrap();
+        assert_eq!(b.preview("same", -11)["code"], "DAMAGED");
+        std::fs::remove_file(path(&b)).unwrap();
+        assert_eq!(b.preview("same", -11)["code"], "DAMAGED");
+        assert_eq!(b.preview("same", -10)["code"], "REQUEST_REUSED");
+        assert_eq!(b.open().head.seq, 2);
+        assert!(b.open().head.candidate_id.is_none());
+    }
+
+    #[test]
+    fn a_missing_export_receipt_replays_the_bound_pair_only() {
+        let a = Case::new();
+        let b = Case::new();
+        let parent = Case::unique_dir();
+        std::fs::create_dir(&parent).unwrap();
+        let r = json!({"op":"export_pair","request_id":"save","parent":parent});
+        let path = |c: &Case| c.dir.join("receipts").join(svoxel::sha256(b"save"));
+        let saved = a.ask(r.clone());
+        let other = b.ask(r.clone());
+        assert_eq!(saved["ok"], true);
+        assert_ne!(saved["destination"], other["destination"]);
+        std::fs::copy(path(&b), path(&a)).unwrap();
+        assert_eq!(a.ask(r.clone())["code"], "DAMAGED");
+        std::fs::remove_file(path(&a)).unwrap();
+        assert_eq!(a.ask(r), saved);
+        assert_eq!(std::fs::read_dir(&parent).unwrap().count(), 2);
+        for record in [saved, other] {
+            let dir = PathBuf::from(record["destination"].as_str().unwrap());
+            assert_eq!(dir.parent().unwrap(), parent.canonicalize().unwrap());
+            for name in ["building.schem", "building.regions.json"] {
+                std::fs::remove_file(dir.join(name)).unwrap();
+            }
+            std::fs::remove_dir(dir).unwrap();
+        }
+        std::fs::remove_dir(parent).unwrap();
+    }
+
+    #[test]
+    fn register_recovery_accepts_only_the_committed_generation() {
+        let c = Case::new();
+        let reg = c.dir.join("rejections.json");
+        let next = c.dir.join(".rejections.next");
+        let seal = c.dir.join("rejections.head");
+        let old = std::fs::read(&reg).unwrap();
+        let prior = std::fs::read(&seal).unwrap();
+        let p = c.preview("kept", -11);
+        let rejected = c.preview("other", -10);
+        assert_eq!(rejected["code"], "PENDING");
+        let committed = std::fs::read(&reg).unwrap();
+        let anchor = std::fs::read(&seal).unwrap();
+        assert_eq!(
+            c.ask(json!({"op":"discard","candidate_id":p["candidate_id"],"request_id":"drop"}))
+                ["ok"],
+            true
+        );
+        std::fs::write(&reg, &old).unwrap();
+        assert_eq!(c.preview("other", -10)["code"], "DAMAGED");
+        assert_eq!(c.open().head.seq, 2);
+        // 提交点尚未切换，清理未提交的新表。
+        std::fs::write(&seal, prior).unwrap();
+        std::fs::write(&next, &committed).unwrap();
+        c.open();
+        assert_eq!(std::fs::read(&reg).unwrap(), old);
+        assert!(!next.exists());
+        // 已切换，安装新表后必须得到先前拒绝。
+        std::fs::write(&next, &committed).unwrap();
+        std::fs::write(&seal, anchor).unwrap();
+        assert_eq!(c.preview("other", -10), rejected);
+        assert!(!next.exists());
+        assert_eq!(c.open().head.seq, 2);
+    }
+
+    #[test]
+    fn failed_initialization_preserves_empty_and_occupied_targets() {
+        let dir = Case::unique_dir();
+        let mut other = sample().pair;
+        other.non_air += 1;
+        let f = Path::new(env!("CARGO_MANIFEST_DIR")).join("../examples/workbench");
+        let s = std::fs::read(f.join("building.schem")).unwrap();
+        let r = std::fs::read(f.join("building.regions.json")).unwrap();
+        assert!(Workspace::create(&dir, &other, vec![], Some((&s, &r)), None).is_err());
+        assert!(!dir.exists());
+        std::fs::create_dir(&dir).unwrap();
+        std::fs::write(dir.join("keep"), b"user").unwrap();
+        assert_eq!(
+            Workspace::create_blank(&dir, None).unwrap_err().code,
+            "EXISTS"
+        );
+        assert_eq!(std::fs::read(dir.join("keep")).unwrap(), b"user");
+        std::fs::remove_file(dir.join("keep")).unwrap();
+        Workspace::create_blank(&dir, None).unwrap();
+        let c = Case { dir };
+        assert_eq!(c.open().head.seq, 0);
+    }
     #[test]
     fn archived_discards_preserve_replies_and_undo_branches() {
         let c = Case::new();
@@ -1557,14 +1788,14 @@ mod shared {
         let state = c.dir.join("state.json");
         let original = std::fs::read(&state).unwrap();
         let head: Value = serde_json::from_slice(&original).unwrap();
-        assert_eq!(head["schema"], "svoxel.workspace.v2");
+        assert_eq!(head["schema"], "svoxel.workspace.v4");
         assert!(head.get("record").is_none());
         assert_eq!(
             c.ask(json!({"op":"read"}))["workbench_version"],
             env!("CARGO_PKG_VERSION")
         );
         assert_eq!(head["workbench_version"], env!("CARGO_PKG_VERSION"));
-        for action in 0..6 {
+        for action in 0..8 {
             let mut altered = head.clone();
             match action {
                 0 => {
@@ -1573,6 +1804,8 @@ mod shared {
                     let id = map.remove("active_record").unwrap();
                     map.insert("record".to_string(), id);
                 }
+                6 => altered["schema"] = json!("svoxel.workspace.v2"),
+                7 => altered["schema"] = json!("svoxel.workspace.v3"),
                 1 => altered["schema"] = json!("svoxel.workspace.future"),
                 2 => altered["workbench_version"] = json!("0.0.0"),
                 3 => {
@@ -1587,7 +1820,7 @@ mod shared {
             std::fs::write(&state, &input).unwrap();
             assert_eq!(
                 c.ask(json!({"op":"read"}))["code"],
-                if action < 3 {
+                if !(3..6).contains(&action) {
                     "UNSUPPORTED_WORKSPACE"
                 } else {
                     "DAMAGED"
@@ -1750,18 +1983,110 @@ mod shared {
         assert_eq!(c.open().head.rev, 32);
     }
 
-    #[test]
-    fn archive_rolls_back_before_publication_and_resumes_after_publication() {
-        let c = Case::new();
+    fn discard_series(c: &Case, n: usize) -> Value {
         let mut first = Value::Null;
-        for i in 0..workspace::archive::GROUP {
+        for i in 0..n {
             let p = c.preview(&format!("try-{i}"), -11);
             if i == 0 {
                 first = p.clone();
             }
-            let r=c.ask(json!({"op":"discard","request_id":format!("drop-{i}"),"candidate_id":p["candidate_id"]}));
-            assert_eq!(r["ok"], true);
+            let reply = c.ask(json!({"op":"discard","request_id":format!("drop-{i}"),"candidate_id":p["candidate_id"]}));
+            assert_eq!(reply["ok"], true, "{reply}");
         }
+        first
+    }
+
+    #[test]
+    fn cold_index_uses_only_the_committed_chain_and_rejects_a_missing_link() {
+        let c = Case::new();
+        let first = discard_series(&c, 2 * workspace::archive::GROUP + 1);
+        let receipts = c.dir.join("receipts");
+        let packs: Vec<_> = std::fs::read_dir(&receipts)
+            .unwrap()
+            .map(|f| f.unwrap().path())
+            .filter(|p| p.extension().is_some_and(|s| s == "zip"))
+            .collect();
+        assert_eq!(packs.len(), 2);
+        // 冷启动枚举到的无关归档不可拖垮有效链，也不能顶替链内缺失的 ZIP。
+        for i in 0..8 {
+            std::fs::write(receipts.join(format!("discarded-{i:064x}.zip")), b"orphan").unwrap();
+        }
+        let cold = || std::thread::scope(|s| s.spawn(|| c.preview("try-0", -11)).join().unwrap());
+        assert_eq!(cold(), first);
+        let head = std::fs::read_to_string(c.dir.join("state.json")).unwrap();
+        let state: Value = serde_json::from_str(&head).unwrap();
+        let last = receipts.join(format!(
+            "discarded-{}.zip",
+            state["archive"]["last"].as_str().unwrap()
+        ));
+        let prior = packs.iter().find(|p| **p != last).unwrap();
+        let backup = std::fs::read(prior).unwrap();
+        // 已预热的同线程索引也必须检查前序归档。截短、同长损坏及删除都不能写入。
+        assert_eq!(c.preview("try-0", -11), first);
+        let mut damaged = backup.clone();
+        damaged[0] ^= 1;
+        for bad in [&backup[..backup.len() - 1], &damaged[..]] {
+            std::fs::write(prior, bad).unwrap();
+            assert_eq!(c.preview("new-after-corruption", -11)["code"], "DAMAGED");
+            assert_eq!(cold()["code"], "DAMAGED");
+            std::fs::write(prior, &backup).unwrap();
+            assert_eq!(c.preview("try-0", -11), first);
+        }
+        std::fs::remove_file(prior).unwrap();
+        assert_eq!(c.preview("new-after-unlink", -11)["code"], "DAMAGED");
+        assert_eq!(cold()["code"], "DAMAGED");
+        std::fs::write(prior, backup).unwrap();
+        assert_eq!(cold(), first);
+        assert_eq!(
+            std::fs::read_to_string(c.dir.join("state.json")).unwrap(),
+            head
+        );
+    }
+
+    #[test]
+    fn archive_groups_share_one_byte_budget() {
+        let c = Case::new();
+        let first = discard_series(&c, workspace::archive::GROUP);
+        // 合法 JSON 空白使全组超限，单个工作线程负责的文件仍低于上限。
+        for entry in std::fs::read_dir(c.dir.join("events")).unwrap() {
+            let path = entry.unwrap().path();
+            let mut raw = std::fs::read(&path).unwrap();
+            raw.resize(132 * 1024, b' ');
+            std::fs::write(path, raw).unwrap();
+        }
+        assert_eq!(c.preview("after-limit", -11)["ok"], true);
+        assert_eq!(c.preview("try-0", -11), first);
+        assert_eq!(
+            std::fs::read_dir(c.dir.join("batches")).unwrap().count(),
+            workspace::archive::GROUP + 1
+        );
+    }
+
+    #[test]
+    fn archive_recovery_keeps_a_changed_original_and_retries_after_restore() {
+        let c = Case::new();
+        let first = discard_series(&c, workspace::archive::GROUP);
+        let file = c
+            .dir
+            .join("batches")
+            .join(first["candidate_id"].as_str().unwrap());
+        c.open().stop_publish_for_test(manual_preview(), true);
+        let bytes = std::fs::read(&file).unwrap();
+        let mut changed = bytes.clone();
+        changed[0] ^= 1;
+        std::fs::write(&file, &changed).unwrap();
+        assert!(matches!(Workspace::open(&c.dir),Err(e) if e.code=="DAMAGED"));
+        assert_eq!(std::fs::read(&file).unwrap(), changed);
+        std::fs::write(&file, bytes).unwrap();
+        assert!(c.open().head.candidate_id.is_some());
+        assert!(!file.exists());
+        assert_eq!(c.preview("try-0", -11), first);
+    }
+
+    #[test]
+    fn archive_rolls_back_before_publication_and_resumes_after_publication() {
+        let c = Case::new();
+        let first = discard_series(&c, workspace::archive::GROUP);
         for visible in [false, true] {
             c.open().stop_publish_for_test(manual_preview(), visible);
             let w = c.open();

@@ -45,10 +45,10 @@ fn shared_installation_keeps_projects_separate_and_only_publishes_after_final_ap
     assert!(j.exec(&["--project", "画廊", "--start"]));
     let other = j.0.join("workspace/画廊");
     let before = read(other.join(STATE));
-    let run = |args: &[&str]| j.exec(&[&["--project", "海湾_01"][..], args].concat());
+    let run = |args: &[&str]| j.exec(&[&["--project", "海湾_House"][..], args].concat());
     assert!(run(&["--start"]));
     assert!(j.0.join("mods").is_dir());
-    let root = j.0.join("workspace/海湾_01");
+    let root = j.0.join("workspace/海湾_House");
     assert!(!root.join("mods").exists());
     fs::write(root.join("规划图.svg"),r#"<svg xmlns="http://www.w3.org/2000/svg"><rect x="2" y="1" width="18" height="8"/></svg>"#).unwrap();
     assert!(run(&["--drawing"]));
@@ -57,7 +57,7 @@ fn shared_installation_keeps_projects_separate_and_only_publishes_after_final_ap
     d["drawing_id"] = flow["drawing"]["id"].clone();
     d["session"] = flow["session"].clone();
     let archive = j.0.join(format!(
-        "建筑库/海湾_01__{}",
+        "建筑库/海湾_House__{}",
         d["session"].as_str().unwrap()
     ));
     fs::write(root.join("design.json"), d.to_string()).unwrap();
@@ -81,7 +81,7 @@ fn shared_installation_keeps_projects_separate_and_only_publishes_after_final_ap
     assert!(approve());
     let m = verify_archive(&archive, &root);
     assert_eq!(m["stage"], "structure");
-    assert_eq!(m["name"], "海湾_01");
+    assert_eq!(m["name"], "海湾_House");
     assert_eq!(m["files"].as_object().unwrap().len(), 9);
     let a = archive.join("workbench/building.schem");
     let b = archive.join("workbench/building.regions.json");
@@ -116,6 +116,44 @@ fn shared_installation_keeps_projects_separate_and_only_publishes_after_final_ap
     let results = read(archive.join("measurements.json"));
     assert_eq!(results["request"], query);
     assert_eq!(results["response"]["revision"], m["revision"]);
+    // 任务目录中的 query.json 不再决定已批准的测量内容。
+    fs::write(root.join("query.json"), "changed").unwrap();
+    assert!(run(&["--verify"]));
+    #[cfg(windows)]
+    assert!(j.exec(&["--project", "海湾_house", "--verify"]));
+    let file = archive.join("manifest.json");
+    for (pointer, value) in [
+        ("/coordinates/up", json!("+z")),
+        ("/coordinates/order", json!(["x", "z", "y"])),
+        ("/minecraft/data_version", json!(0)),
+        ("/svoxel_version", json!("0.0.0")),
+        ("/audit_pointers/levels", json!("/wrong")),
+        ("/required_mod_namespaces", json!(["ghost"])),
+    ] {
+        let mut bad = m.clone();
+        *bad.pointer_mut(pointer).unwrap() = value;
+        fs::write(&file, bad.to_string()).unwrap();
+        assert!(!run(&["--verify"]), "{pointer}");
+    }
+    let measure_file = archive.join("measurements.json");
+    let original = fs::read(&measure_file).unwrap();
+    for pointer in [
+        "/response/revision",
+        "/response/stage",
+        "/response/results",
+        "/request/queries",
+    ] {
+        let mut wrong = results.clone();
+        *wrong.pointer_mut(pointer).unwrap() = json!("wrong");
+        let data = wrong.to_string();
+        let mut forged = m.clone();
+        forged["sha256"]["measurements"] = json!(format!("{:x}", Sha256::digest(data.as_bytes())));
+        fs::write(&measure_file, data).unwrap();
+        fs::write(&file, forged.to_string()).unwrap();
+        assert!(!run(&["--verify"]), "{pointer}");
+    }
+    fs::write(&measure_file, original).unwrap();
+    fs::write(&file, m.to_string()).unwrap();
     assert!(run(&["--verify"]));
     assert_eq!(fs::read_dir(j.0.join("建筑库")).unwrap().count(), 1);
     assert_eq!(read(other.join(STATE)), before);

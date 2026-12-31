@@ -3,7 +3,10 @@ mod nbt;
 mod revision;
 pub use revision::PreparedCopy;
 
-use crate::{layout::Divider, Cell, Model, Result, DATA_VERSION};
+use crate::{
+    layout::{valid_label as label, Divider},
+    sha256 as digest, Cell, Model, Result, DATA_VERSION,
+};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::{collections::HashSet, fs::File, io::Read, path::Path};
@@ -104,14 +107,6 @@ fn grid_index(size: [usize; 3], origin: Cell, at: Cell) -> Option<usize> {
     }
     let [x, y, z] = delta.map(|v| v as usize);
     Some(x + size[0] * (z + size[2] * y))
-}
-
-fn digest(bytes: &[u8]) -> String {
-    format!("{:x}", Sha256::digest(bytes))
-}
-
-fn label(s: &str) -> bool {
-    !s.trim().is_empty() && !s.chars().any(char::is_control)
 }
 
 impl Regions {
@@ -334,17 +329,13 @@ pub(crate) fn encode(
     for l in &model.building.as_ref().ok_or("缺少实体设计")?.levels {
         let mut regions = vec![];
         for r in &l.regions {
-            if !label(&r.id) || !label(&r.function) || r.function == "未分配" {
+            if r.id.is_empty() {
                 review |= r.function != "整面覆盖";
                 continue;
             }
             regions.push(Region {
                 id: r.id.clone(),
-                room: if label(&r.room) {
-                    r.room.clone()
-                } else {
-                    r.id.clone()
-                },
+                room: r.room.clone(),
                 function: r.function.clone(),
                 cells: r.cells.iter().copied().collect(),
             });

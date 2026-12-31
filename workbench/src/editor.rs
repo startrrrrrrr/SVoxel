@@ -332,6 +332,7 @@ impl Scene {
         Ok((area.bounds, edits))
     }
     #[cfg(test)]
+    #[cfg(test)]
     pub fn fill_selection(&mut self, state: &str) -> Result<Counts> {
         let (bounds, edits) = self.fill_edits(state)?;
         self.preview(bounds, edits)
@@ -365,6 +366,15 @@ impl Scene {
     }
 
     pub fn preview(&mut self, bounds: Bounds, edits: Vec<Edit>) -> Result<Counts> {
+        self.preview_diff(bounds, edits)?
+            .ok_or_else(|| "选中范围没有实际变化".into())
+    }
+
+    pub(crate) fn preview_diff(
+        &mut self,
+        bounds: Bounds,
+        edits: Vec<Edit>,
+    ) -> Result<Option<Counts>> {
         self.edit.idle()?;
         bounds.validate()?;
         if !(1..=MAX_EDITS).contains(&edits.len()) {
@@ -453,7 +463,7 @@ impl Scene {
         }
         next.validate()?;
         if delta.is_empty() {
-            return Err("选中范围没有实际变化".into());
+            return Ok(None);
         }
         if pair.non_air + counts.add <= counts.remove {
             return Err("不能清空整栋建筑".into());
@@ -489,7 +499,7 @@ impl Scene {
         }
         self.apply(&record, true);
         self.edit.pending = Some(record);
-        Ok(counts)
+        Ok(Some(counts))
     }
 
     pub fn accept(&mut self) -> Result<()> {

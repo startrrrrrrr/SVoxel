@@ -19,6 +19,37 @@ pub struct Floor {
     spaces: Vec<Space>,
 }
 
+// 与文件对读取使用相同标签规则。空编号保留给未命名的自动分区。
+pub(super) fn valid_label(s: &str) -> bool {
+    !s.trim().is_empty() && !s.chars().any(char::is_control)
+}
+
+pub(super) fn validate_labels(floors: &[Floor]) -> Result<()> {
+    let mut levels = BTreeSet::new();
+    for f in floors {
+        if !valid_label(&f.id) || !levels.insert(&f.id) {
+            return Err(format!("楼层编号 {:?} 无效或重复", f.id));
+        }
+        let mut edges = BTreeSet::new();
+        for b in &f.boundaries {
+            if !valid_label(&b.id) || !edges.insert(&b.id) {
+                return Err(format!("楼层 {} 的边界编号 {:?} 无效或重复", f.id, b.id));
+            }
+        }
+        let mut ids = BTreeSet::new();
+        for (i, s) in f.spaces.iter().enumerate() {
+            if !valid_label(&s.id)
+                || !ids.insert(&s.id)
+                || !valid_label(&s.function)
+                || s.room.as_deref().is_some_and(|r| !valid_label(r))
+            {
+                return Err(format!("楼层 {} spaces[{i}] 区域 {:?} 的编号重复、为空或标签含控制字符，请检查 id、function 和 room", f.id, s.id));
+            }
+        }
+    }
+    Ok(())
+}
+
 #[derive(Deserialize)]
 struct Space {
     id: String,
@@ -340,12 +371,11 @@ fn divide(f: &Floor, lines: &mut Lines, build: &mut Infill) -> Result<(Level, Ve
     }
     let mut regions = Vec::new();
     let mut owner = BTreeMap::new();
-    let mut names = BTreeSet::new();
     for space in &f.spaces {
         let seed = lines.point(&space.seed, y)?;
-        if !names.insert(&space.id) || !free.contains(&seed) {
+        if !free.contains(&seed) {
             return Err(format!(
-                "区域 {} 编号重复或种子点未处于独立的可分区域，请检查边界及梯洞",
+                "区域 {} 种子点未处于独立的可分区域，请检查边界及梯洞",
                 space.id
             ));
         }

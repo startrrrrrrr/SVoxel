@@ -489,6 +489,17 @@ fn mod_jar_is_optional_and_mod_ids_reach_the_schematic() {
     let m: Value = serde_json::from_slice(&std::fs::read(manifest).unwrap()).unwrap();
     assert_eq!(m["required_mod_namespaces"], json!(["testwood"]));
     assert!(j.exec(&["--verify"]));
+    let invalid = mods.join("invalid-resource.jar");
+    let mut z = zip::ZipWriter::new(std::fs::File::create(&invalid).unwrap());
+    z.start_file(
+        "assets/testwood/blockstates/beams/oak.json",
+        SimpleFileOptions::default(),
+    )
+    .unwrap();
+    z.write_all(br#"{"variants":{"":[{"model":"ok:block/beam"},{"model":"not a valid resource location"}]}}"#).unwrap();
+    drop(z.finish().unwrap());
+    assert!(tool(&["--block", id]).status.success());
+    std::fs::remove_file(invalid).unwrap();
     let dup = mods.join("dup.jar");
     std::fs::copy(&file, &dup).unwrap();
     assert!(!tool(&["--block", id]).status.success());
@@ -496,6 +507,19 @@ fn mod_jar_is_optional_and_mod_ids_reach_the_schematic() {
     std::fs::remove_file(file).unwrap();
     assert!(!tool(&["--block", id]).status.success());
     assert_eq!(list()["matches"], 0);
+    let offline = tool(&["--verify"]);
+    assert!(!offline.status.success());
+    let notice = String::from_utf8_lossy(&offline.stderr);
+    assert!(
+        notice.contains("已有文件与批准清单一致")
+            && notice.contains("本机无法重新生成")
+            && notice.contains("testwood"),
+        "{notice}"
+    );
+    std::fs::write(j.0.join("output/SVoxel_frame.schem"), b"damaged").unwrap();
+    let broken = tool(&["--verify"]);
+    assert!(!broken.status.success());
+    assert!(String::from_utf8_lossy(&broken.stderr).contains("已有文件核对失败"));
 }
 
 #[test]

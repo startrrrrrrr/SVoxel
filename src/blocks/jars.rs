@@ -440,11 +440,13 @@ impl Catalog {
     }
 }
 
-fn asset(id: &str, kind: &str, ext: &str) -> Option<String> {
+fn resource(id: &str) -> Option<(&str, &str)> {
     let (ns, path) = id.split_once(':').unwrap_or(("minecraft", id));
-    if !valid_id(&format!("{ns}:{path}")) {
-        return None;
-    }
+    (ns.len() + path.len() < 256 && atom(ns) && path.split('/').all(atom)).then_some((ns, path))
+}
+
+fn asset(id: &str, kind: &str, ext: &str) -> Option<String> {
+    let (ns, path) = resource(id)?;
     Some(format!("assets/{ns}/{kind}/{path}.{ext}"))
 }
 
@@ -456,7 +458,7 @@ fn model(v: &Value) -> Result<&str> {
     for choice in choices {
         let name = choice["model"]
             .as_str()
-            .filter(|s| !s.trim().is_empty())
+            .filter(|s| resource(s).is_some())
             .ok_or("缺少有效的模型引用")?;
         first.get_or_insert(name);
     }

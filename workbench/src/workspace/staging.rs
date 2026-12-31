@@ -138,3 +138,41 @@ impl Workspace {
         }
     }
 }
+
+/// 只持有本次成功创建的私有暂存目录。突然退出留下的其他目录绝不当成新工作区。
+pub(super) struct Initial(PathBuf);
+impl Initial {
+    pub(super) fn new(parent: &Path) -> io::Result<Self> {
+        let path = parent.join(format!(".svx-init-{}.pending", key()));
+        fs::create_dir(&path)?;
+        Ok(Self(path))
+    }
+    pub(super) fn path(&self) -> &Path {
+        &self.0
+    }
+    pub(super) fn publish(mut self, dest: &Path) -> super::Result<()> {
+        let existed = dest.try_exists()?;
+        if existed {
+            // Windows 不允许目录覆盖改名。remove_dir 只会成功移除仍为空的普通目录。
+            if !regular(dest, true) || fs::remove_dir(dest).is_err() {
+                return Err(super::err("EXISTS", "目标目录已被占用，未写入工作区"));
+            }
+        }
+        if let Err(e) = fs::rename(&self.0, dest) {
+            if existed {
+                let _ = fs::create_dir(dest);
+            }
+            return Err(e.into());
+        }
+        self.0.clear();
+        Ok(())
+    }
+}
+impl Drop for Initial {
+    fn drop(&mut self) {
+        // 不递归清理用户选择的目标，也不跟随目录联接。
+        if !self.0.as_os_str().is_empty() && regular(&self.0, true) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+}

@@ -1,7 +1,7 @@
 //! 复核只改最终格点。保留原始边和填充，供几何测量、重放和下游还原。
 use crate::{building::Target, Block, Cell, Model, Result};
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 const AIR: &str = "minecraft:air";
 
@@ -86,31 +86,53 @@ impl Batch {
     }
 }
 
-// 只在内存模型上重放。先走完原有共边、墙面和曲面占格逻辑，
-// 再按复核顺序处理，避免刚删除的线框格被墙面补回。
-pub(crate) fn apply(model: &mut Model, batches: &[Batch], solid: bool) -> Result<()> {
-    let mut occupancy_changed = false;
-    for batch in batches {
-        if !solid && batch.stage == Target::Structure {
-            continue;
-        }
+// 同一格的 from 必须逐步衔接。已被覆盖的中间方块只作历史记录，不再依赖对应 JAR。
+fn final_edits<'a>(
+    batches: &'a [Batch],
+    solid: bool,
+    base: Option<&Model>,
+) -> Result<BTreeMap<Cell, (&'a str, &'a str)>> {
+    let mut last = BTreeMap::<Cell, (&str, &str)>::new();
+    for batch in batches.iter().filter(|b| solid || b.stage == Target::Frame) {
         for edit in &batch.block_edits {
             check_cell(edit.at)?;
-            if model.cell_state(edit.at) != edit.from {
+            let current = last
+                .get(&edit.at)
+                .map(|e| e.1)
+                .or_else(|| base.map(|m| m.cell_state(edit.at)));
+            if current.is_some_and(|v| v != edit.from) {
                 return Err(format!(
                     "无法重放稿件 {} 的格点 {:?}，原方块已变化",
                     batch.revision, edit.at
                 ));
             }
-            if edit.to == AIR {
-                occupancy_changed = true;
-                model.blocks.remove(&edit.at);
-            } else {
-                occupancy_changed |= edit.from == AIR;
-                model
-                    .blocks
-                    .insert(edit.at, Block::try_from(edit.to.clone())?.0);
-            }
+            last.insert(edit.at, (&batch.revision, &edit.to));
+        }
+    }
+    Ok(last)
+}
+fn material(at: Cell, (revision, name): (&str, &str)) -> Result<Option<Block>> {
+    if name == AIR {
+        return Ok(None);
+    }
+    Block::try_from(name.to_owned()).map(Some).map_err(|e|format!(
+        "修订稿 {revision} 的格点 {at:?} 需要 {name}，{e}。可恢复材料后重试，或重新 --plan 备份旧稿并复核线框"))
+}
+
+pub(crate) fn check_materials(batches: &[Batch], solid: bool) -> Result<()> {
+    for (at, entry) in final_edits(batches, solid, None)? {
+        material(at, entry)?;
+    }
+    Ok(())
+}
+
+pub(crate) fn apply(model: &mut Model, batches: &[Batch], solid: bool) -> Result<()> {
+    let mut occupancy_changed = false;
+    for (at, entry) in final_edits(batches, solid, Some(model))? {
+        if let Some(block) = material(at, entry)? {
+            occupancy_changed |= model.blocks.insert(at, block.0).is_none();
+        } else {
+            occupancy_changed |= model.blocks.remove(&at).is_some();
         }
     }
     // 一删一补的总数可能不变，投影原点和尺寸仍须按最终格点求值。

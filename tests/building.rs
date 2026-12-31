@@ -211,6 +211,19 @@ fn approved_wire_revisions_follow_the_frame_but_never_a_different_design() {
     let edited = j.read(FACTS);
     assert_eq!(wire["edges"], edited["edges"]);
     assert_eq!(edited["block_revisions"][0]["stage"], "frame");
+    let reformat = || {
+        let edits = j.read(FACTS)["block_revisions"].clone();
+        let text = serde_json::to_string_pretty(&d)
+            .unwrap()
+            .replace('\n', "\r\n");
+        fs::write(j.0.join(PLAN), text).unwrap();
+        assert!(j.exec(&["--plan", PLAN]));
+        assert!(j.exec(&["--preview"]));
+        let next = j.read(FACTS);
+        assert_eq!(next["block_revisions"], edits);
+        next
+    };
+    let edited = reformat();
     review(&j, "approve");
     assert_eq!(j.read(".svoxel/SVoxel_wire.geometry.json"), edited);
     assert_eq!(
@@ -219,6 +232,7 @@ fn approved_wire_revisions_follow_the_frame_but_never_a_different_design() {
     );
     revise(json!([{"at":[0,1,0],"from":"minecraft:oak_log[axis=z]","to":"minecraft:stone"}]));
     assert_eq!(j.read(FACTS)["block_revisions"][1]["stage"], "structure");
+    reformat();
     assert_eq!(
         stage(&j, &d, "structure")["block_revisions"]
             .as_array()
@@ -651,4 +665,146 @@ fn unified_snapshot_is_shared_and_old_snapshots_remain_verifiable() {
     j.write(STATE, done.clone());
     assert!(j.exec(&["--verify"]));
     assert_eq!(j.read(STATE), done);
+}
+
+#[test]
+fn bad_path_refs_and_bad_floor_labels_are_rejected_before_preview() {
+    let (j, d) = init();
+    for (pointer, value) in [
+        ("/paths/0/edges/0", json!("pillarAa")),
+        ("/paths/0/edges/0", json!("-pillarAa")),
+        ("/paths/0/id", d["paths"][1]["id"].clone()),
+        ("/floors/1/id", d["floors"][0]["id"].clone()),
+        (
+            "/floors/0/boundaries/1/id",
+            d["floors"][0]["boundaries"][0]["id"].clone(),
+        ),
+        ("/floors/0/spaces/0/function", json!("一层\n楼梯厅")),
+        ("/floors/0/spaces/0/id", json!("  ")),
+    ] {
+        let mut bad = d.clone();
+        *bad.pointer_mut(pointer).unwrap() = value;
+        j.write(PLAN, bad);
+        assert!(!j.exec(&["--plan", PLAN]), "{pointer}");
+        assert!(j.read(STATE)["plan"].is_null());
+    }
+    let mut good = d;
+    good["paths"][0]["edges"][0] = json!("-pillarA");
+    good["paths"][0]["block"] = json!("minecraft:oak_log[axis=y]");
+    good["floors"][0]["spaces"][0]["function"] = json!("未分配");
+    let frame = stage(&j, &good, "frame");
+    assert_eq!(grid(&frame)[&[0, 3, 0]], "minecraft:oak_log[axis=y]");
+    review(&j, "approve");
+    review(&j, "approve");
+    let r = j.read(&format!(
+        "建筑库/建筑__{}/workbench/building.regions.json",
+        good["session"].as_str().unwrap()
+    ));
+    assert_eq!(r["levels"][0]["regions"][0]["function"], "未分配");
+    assert_eq!(
+        r["levels"][0]["regions"].as_array().unwrap().len(),
+        good["floors"][0]["spaces"].as_array().unwrap().len()
+    );
+    assert!(j.exec(&["--verify"]));
+}
+
+#[test]
+fn same_drawing_keeps_target_in_both_directions() {
+    for (start, end) in [("structure", "frame"), ("frame", "structure")] {
+        let (j, mut d) = init();
+        d["target"] = json!(start);
+        stage(&j, &d, "frame");
+        let original = j.read(STATE);
+        d["target"] = json!(end);
+        j.write(PLAN, d);
+        assert!(!j.exec(&["--plan", PLAN]));
+        assert_eq!(j.read(STATE), original);
+    }
+}
+
+#[test]
+fn replacing_a_missing_mod_restarts_at_the_frame_without_a_new_drawing() {
+    for approved in [false, true] {
+        let (j, mut d) = init();
+        let jar = panel(&j.0);
+        d["paths"][0]["block"] = json!("svcheck:panel");
+        stage(&j, &d, "frame");
+        if approved {
+            review(&j, "approve");
+        }
+        let old = j.read(STATE);
+        fs::remove_file(jar).unwrap();
+        assert!(!j.exec(&["--plan", PLAN]));
+        assert_eq!(j.read(STATE), old);
+        d["paths"][0]["block"] = json!("minecraft:oak_log");
+        stage(&j, &d, "frame");
+        let current = j.read(STATE);
+        assert_eq!(current["drawing"], old["drawing"]);
+        assert_eq!(current["previous"]["revision"], old["draft"]["revision"]);
+        assert!(current["frame_review"].is_null());
+        assert!(current["wire_sha256"].is_null());
+        review(&j, "approve");
+        assert!(!j.0.join("output").exists());
+        review(&j, "approve");
+        assert!(j.exec(&["--verify"]));
+    }
+}
+
+fn panel(dir: &std::path::Path) -> std::path::PathBuf {
+    use std::io::Write;
+    let jar = dir.join("mods/panel.jar");
+    let mut z = zip::ZipWriter::new(fs::File::create(&jar).unwrap());
+    z.start_file(
+        "assets/svcheck/blockstates/panel.json",
+        zip::write::SimpleFileOptions::default(),
+    )
+    .unwrap();
+    z.write_all(br#"{"variants":{"":{"model":"other:block/panel"}}}"#)
+        .unwrap();
+    drop(z.finish().unwrap());
+    jar
+}
+
+#[test]
+fn replan_preserves_unavailable_revisions_and_skips_superseded_materials() {
+    for undo in [false, true] {
+        let (j, d) = init();
+        let jar = panel(&j.0);
+        stage(&j, &d, "frame");
+        let revise = |from: &str, to: &str| {
+            j.write("review.json",json!({"revision":j.read(FACTS)["revision"],"decision":"revise","reason":"单格材质核验","block_edits":[{"at":[0,1,0],"from":from,"to":to}]}));
+            assert!(j.submit());
+        };
+        let oak = "minecraft:brown_concrete";
+        revise(oak, "svcheck:panel");
+        review(&j, "approve");
+        if undo {
+            revise("svcheck:panel", oak);
+            review(&j, "approve");
+            fs::remove_file(jar).unwrap();
+        } else {
+            fs::remove_file(jar).unwrap();
+            let state = j.read(STATE);
+            assert!(!j.exec(&["--preview"]));
+            assert_eq!(j.read(STATE), state);
+            let facts = stage(&j, &d, "frame");
+            assert!(facts["block_revisions"].is_null());
+            let backup = fs::read_dir(j.0.join(".svoxel"))
+                .unwrap()
+                .flatten()
+                .find(|f| {
+                    f.file_name()
+                        .to_string_lossy()
+                        .starts_with("SVoxel_before_replan-")
+                })
+                .unwrap();
+            assert_eq!(
+                serde_json::from_slice::<Value>(&fs::read(backup.path()).unwrap()).unwrap(),
+                state
+            );
+            review(&j, "approve");
+            review(&j, "approve");
+        }
+        assert!(j.exec(&["--verify"]));
+    }
 }

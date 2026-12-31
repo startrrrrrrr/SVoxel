@@ -20,7 +20,6 @@ use crate::{
 pub use request::run;
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use serde_json::{json, Value};
-use sha2::{Digest, Sha256};
 use std::{
     fs::{self, File, OpenOptions},
     io::{Read, Write},
@@ -29,6 +28,7 @@ use std::{
     time::{SystemTime, UNIX_EPOCH},
 };
 use svoxel::pair::{self, Pair};
+use svoxel::sha256 as hash;
 pub type Result<T> = std::result::Result<T, Fault>;
 #[derive(Debug)]
 pub struct Fault {
@@ -67,9 +67,6 @@ fn key() -> String {
         std::process::id(),
         NEXT.fetch_add(1, Ordering::Relaxed)
     )
-}
-fn hash(b: &[u8]) -> String {
-    format!("{:x}", Sha256::digest(b))
 }
 fn child(p: &Path, name: &str) -> Result<PathBuf> {
     if name.is_empty()
@@ -149,7 +146,7 @@ fn store(path: &Path, value: &impl Serialize) -> Result<()> {
     }
     let (_lease, tmp) =
         staging::Lease::auxiliary(path.parent().ok_or_else(|| err("IO", "状态目录无效"))?)?;
-    let res = persist(&tmp, &bytes).and_then(|_| Ok(fs::rename(&tmp, path)?));
+    let res = persist(&tmp, &bytes).and_then(|_| Ok(svoxel::replace_file(&tmp, path)?));
     if res.is_err() {
         let _ = fs::remove_file(tmp);
     }
@@ -161,9 +158,31 @@ struct Receipt {
     fingerprint: String,
     reply: Value,
 }
-const FORMAT: &str = "svoxel.workspace.v2";
+const FORMAT: &str = "svoxel.workspace.v4";
 
-#[derive(Serialize, Deserialize, Clone)]
+impl Receipt {
+    fn belongs_to(&self, workspace: &str) -> bool {
+        self.reply["workspace_id"] == workspace
+            && self.reply["workspace_schema"] == FORMAT
+            && self.reply["request_id"] == self.id
+            && self.reply["ok"].is_boolean()
+    }
+
+    fn check(&self, workspace: &str, id: &str, fp: &str) -> Result<()> {
+        if !self.belongs_to(workspace) || self.id != id {
+            return Err(err(
+                "DAMAGED",
+                "回执不属于当前工作区或请求，请恢复同一份完整备份",
+            ));
+        }
+        if self.fingerprint != fp {
+            return Err(err("REQUEST_REUSED", "请求号已用于不同内容"));
+        }
+        Ok(())
+    }
+}
+
+#[derive(Serialize, Deserialize, Clone, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct Head {
     schema: String,
@@ -180,7 +199,7 @@ pub struct Head {
     pub source_pair: String,
     // 窗口另存时稿号会重建。绑定实际写入的两份字节，不能只比较方块数或导入前的稿号。
     pub base_sha256: [String; 2],
-    // v1 必须读取 record。更换必填键，使已发布的旧 EXE 在写入前也会拒绝 v2。
+    // 新工作区要求版本匹配，旧工具不能跳过回执索引。
     #[serde(rename = "active_record")]
     pub record: String,
     archive: archive::Archive,
@@ -479,6 +498,23 @@ impl Workspace {
         dir.join("receipts")
             .join(format!(".export-{}", hash(id.as_bytes())))
     }
+    // AI 事件本身即为请求号索引。人工事件保留随机编号，归档后仍按 ZIP 链定位。
+    fn bind_request(&mut self, req: Option<(&str, &str)>, reply: &mut Value) {
+        if let Some((id, fp)) = req {
+            self.head.record = Self::event_id(id);
+            reply["request_id"] = json!(id);
+            self.book.receipt = Some(Receipt {
+                id: id.into(),
+                fingerprint: fp.into(),
+                reply: reply.clone(),
+            });
+        }
+    }
+    fn event_id(id: &str) -> String {
+        format!("q-{}", hash(id.as_bytes()))
+    }
+
+    // 历史回执可以早于当前稿。只比较身份和内容，不能把历史序号当作当前状态。
     fn receipt(&self, id: &str, fp: &str) -> Result<Option<Value>> {
         let path = Self::receipt_path(&self.dir, id);
         let r = if path.try_exists()? {
@@ -487,63 +523,74 @@ impl Workspace {
             r.clone()
         } else if let Some(r) = self.archived_receipt(id)? {
             r
+        } else if let Some(r) = self.aux_receipt(id)? {
+            r
         } else {
-            // 目录改名成功但回执改名中断。只承认具有相同请求、工作区和两份原始摘要的成品。
+            // 普通回执和导出凭据可能在无锁预读期间切换，真正提交前还会在锁内复查。
             let intent = Self::export_intent(&self.dir, id);
             if !intent.try_exists()? {
-                if !path.try_exists()? {
-                    return Ok(None);
-                }
-                load(&path)?
-            } else {
-                let r: Receipt = match load(&intent) {
-                    Ok(r) => r,
-                    Err(_) if path.try_exists()? => load(&path)?,
-                    Err(e) => return Err(e),
-                };
-                if r.id != id || r.fingerprint != fp {
-                    return Err(err("REQUEST_REUSED", "该编号有尚未完成的导出"));
-                }
-                let dest = Path::new(
-                    r.reply["destination"]
-                        .as_str()
-                        .ok_or_else(|| err("DAMAGED", "缺少导出路径"))?,
-                );
-                if !dest.try_exists()? {
-                    return Ok(None);
-                }
-                let (pair, sha) =
-                    read_base(dest).map_err(|_| err("DAMAGED", "未完成导出的文件对不可用"))?;
-                if r.reply["workspace_id"] != self.head.workspace_id
-                    || r.reply["exported_sha256"] != json!(sha)
-                    || r.reply["exported_pair_id"] != pair.info.pair_id
-                {
-                    return Err(err("DAMAGED", "另存目标与原请求不一致，拒绝接管"));
-                }
-                // 另一重试可能已经完成此改名。即使介质暂时只读，原始记录仍可用于重试。
-                let _ = fs::rename(&intent, &path);
-                r
+                return Ok(None);
             }
+            let r: Receipt = match load(&intent) {
+                Ok(r) => r,
+                Err(_) if path.try_exists()? => load(&path)?,
+                Err(e) => return Err(e),
+            };
+            r.check(&self.head.workspace_id, id, fp)?;
+            let dest = Path::new(
+                r.reply["destination"]
+                    .as_str()
+                    .ok_or_else(|| err("DAMAGED", "缺少导出路径"))?,
+            );
+            if !dest.try_exists()? {
+                return Ok(None);
+            }
+            let (pair, sha) =
+                read_base(dest).map_err(|_| err("DAMAGED", "未完成导出的文件对不可用"))?;
+            if r.reply["exported_sha256"] != json!(sha)
+                || r.reply["exported_pair_id"] != pair.info.pair_id
+            {
+                return Err(err("DAMAGED", "另存目标与原请求不一致，拒绝接管"));
+            }
+            return Ok(Some(r.reply));
         };
-        if r.id != id || r.fingerprint != fp {
-            return Err(err("REQUEST_REUSED", "请求号已用于不同内容"));
-        }
+        r.check(&self.head.workspace_id, id, fp)?;
         Ok(Some(r.reply))
     }
-    fn check_head(&self) -> Result<()> {
-        let next = Self::peek(&self.dir)?;
-        if next.signature()? != self.head.signature()? {
+
+    // 只在持锁、完成事务恢复后检查旧事件，避免把发布中的文件误判为回执丢失。
+    fn locked_receipt(&self, id: &str, fp: &str) -> Result<Option<Value>> {
+        if let Some(reply) = self.receipt(id, fp)? {
+            return Ok(Some(reply));
+        }
+        let event = self.dir.join("events").join(Self::event_id(id));
+        if event.try_exists()? {
+            let archived: Ledger = load(&event)?;
+            if let Some(r) = archived.receipt {
+                r.check(&self.head.workspace_id, id, fp)?;
+            }
+            // 旧事件不是当前头直接核验过的事件。无法核实原回执时不凭它伪造成功。
+            return Err(err("DAMAGED", "已提交的请求缺少原始回执，请从完整备份恢复"));
+        }
+        Ok(None)
+    }
+    fn check_head(&self, next: &Head) -> Result<()> {
+        if next != &self.head {
             return Err(err("STALE", "工作区已更新，请重读并确认候选和版本"));
         }
         Ok(())
     }
-    fn publish(&mut self) -> Result<u64> {
+    // 事务摘要和落盘使用同一份序列化结果，避免两次构造历史记录。
+    fn event_bytes(&mut self) -> Result<Vec<u8>> {
         self.book.head_digest = self.head.signature()?;
+        Ok(serde_json::to_vec(&self.book).map_err(|e| e.to_string())?)
+    }
+    fn publish(&self, bytes: &[u8]) -> Result<u64> {
         let event = child(&self.dir.join("events"), &self.head.record)?;
         if event.try_exists()? {
             return Err(err("EXISTS", "操作记录已存在"));
         }
-        transaction::store_locked(&self.dir, &event, &self.book)?;
+        transaction::write(&self.dir, &event, bytes)?;
         if let Err(e) =
             transaction::store_locked(&self.dir, &self.dir.join("state.json"), &self.head)
         {
@@ -579,8 +626,8 @@ impl Workspace {
         source: Option<(&[u8], &[u8])>,
         req: Option<(&str, &str)>,
     ) -> Result<(Self, Value)> {
-        Pair::check_destination(dir)?;
-        if dir.exists() {
+        let parent = Pair::check_destination(dir)?;
+        if dir.try_exists()? {
             if dir.join("state.json").is_file() {
                 let w = Self::open(dir)?;
                 if let Some((id, fp)) = req {
@@ -590,16 +637,14 @@ impl Workspace {
                 }
                 return Err(err("EXISTS", "此工作区已存在，请打开原工作区或使用新目录"));
             }
-            if fs::read_dir(dir)?.next().is_some() {
+            if !staging::regular(dir, true) || fs::read_dir(dir)?.next().is_some() {
                 return Err(err("EXISTS", "请选择新目录或空目录"));
             }
-        } else {
-            fs::create_dir(dir)?
         }
-        let _lock = Self::guard(dir)?;
-        if dir.join("state.json").exists() {
-            return Err(err("EXISTS", "工作区已存在"));
-        }
+        // 先在同一父目录完整写入并回读，最后一次改名才让窗口和其他进程看到工作区。
+        let dest = dir;
+        let draft = staging::Initial::new(parent)?;
+        let dir = draft.path();
         for part in ["events", "revisions", "batches", "receipts"] {
             fs::create_dir(dir.join(part))?
         }
@@ -653,16 +698,13 @@ impl Workspace {
             },
         };
         let mut reply = w.info();
-        reply["workspace"] = json!(dir);
-        if let Some((id, fp)) = req {
-            reply["request_id"] = json!(id);
-            w.book.receipt = Some(Receipt {
-                id: id.into(),
-                fingerprint: fp.into(),
-                reply: reply.clone(),
-            });
-        }
-        w.publish()?;
+        reply["workspace"] = json!(dest);
+        w.bind_request(req, &mut reply);
+        w.register_pages(&Default::default())?;
+        let event = w.event_bytes()?;
+        w.publish(&event)?;
+        draft.publish(dest)?;
+        w.dir = dest.to_owned();
         Ok((w, reply))
     }
     fn committed(&self) -> Result<(Pair, replay::Span)> {
@@ -857,7 +899,9 @@ impl Workspace {
                     changes: edits,
                 };
                 self.verify(&s.pair, &b, false, false)?;
-                let counts = s.preview(bounds, b.changes)?;
+                let counts = s
+                    .preview_diff(bounds, b.changes)?
+                    .ok_or_else(|| err("NO_CHANGE", "选中范围没有实际变化"))?;
                 b.changes = s.edit.changes(&s.pair)?;
                 let bytes = b.encode()?;
                 let id = format!("c-{}", hash(&bytes));
@@ -1020,22 +1064,15 @@ impl Workspace {
         }
         let mut staged = next.apply(cmd, req.is_some())?;
         let mut reply = next.info();
-        if let Some((id, fp)) = req {
-            reply["request_id"] = json!(id);
-            next.book.receipt = Some(Receipt {
-                id: id.into(),
-                fingerprint: fp.into(),
-                reply: reply.clone(),
-            });
-        }
+        next.bind_request(req, &mut reply);
         let _lock = Self::guard(&self.dir)?;
         let current = Self::read_current(&self.dir)?;
         if let Some((id, fp)) = req {
-            if let Some(reply) = current.receipt(id, fp)? {
+            if let Some(reply) = current.locked_receipt(id, fp)? {
                 return Ok(reply);
             }
         }
-        self.check_head()?;
+        self.check_head(&current.head)?;
         current.check_archive()?;
         self.flush_receipt()?;
         let stamp = next.publish_edit(self, staged.as_mut())?;
@@ -1056,7 +1093,7 @@ impl Workspace {
     pub fn export(&self, dest: &Path) -> Result<String> {
         let copy = self.pair()?.prepare_copy(dest)?;
         let _guard = Self::guard(&self.dir)?;
-        self.check_head()?;
+        self.check_head(&Self::peek(&self.dir)?)?;
         Ok(copy.publish()?)
     }
 }

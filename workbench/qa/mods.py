@@ -31,6 +31,32 @@ def contents(window):
     return ' '.join(result)
 
 
+def dialog(window, title):
+    def check():
+        h = find(window.pid, '#32770')
+        if h:
+            buf = c.create_unicode_buffer(256)
+            get_text(h, buf, len(buf))
+            if title in buf.value:
+                return h
+    return wait(check, title)
+
+
+def mod_summary(window):
+    # A visible dialog may still be populating its children. Wait for the
+    # common footer independently of the expected count or import result.
+    h = dialog(window, '模组资源')
+    def body():
+        msg = contents(h)
+        if '仅读取 JAR 静态资源' in msg:
+            return msg
+    result = wait(body, 'mod summary text')
+    button = wait(lambda: find(window.pid, 'Button', h), 'mod summary button')
+    assert post(button, 245, 0, 0)
+    wait(lambda: find(window.pid, '#32770') != h, 'close mod summary')
+    return result
+
+
 def resource(path, block, color):
     # Static blockstate and tiny uniform test texture. No code or third-party assets.
     image = (b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', struct.pack('>IIBBBBB',1,1,8,2,0,0,0))
@@ -71,35 +97,15 @@ def main():
     report = {}
     w = Window(exe, ws)
 
-    def box(title):
-        def check():
-            h = find(w.pid, '#32770')
-            if h:
-                buf = c.create_unicode_buffer(256)
-                get_text(h, buf, len(buf))
-                if title in buf.value:
-                    return h
-        return wait(check, title)
-
     def finish(title):
-        h = box('模组资源')
-        time.sleep(.18)
-        msg = contents(h)
+        msg = mod_summary(w)
         print(title, msg[:180], flush=True)
         report[title] = msg
-        def close_summary():
-            if find(w.pid,'#32770') != h:
-                return True
-            button = find(w.pid,'Button',h)
-            if button:
-                post(button,245,0,0)
-            time.sleep(.12)
-        wait(close_summary, 'close summary')
         return msg
 
     def choose(path):
         w.click(w.width-270,w.height-20)
-        h = box('导入 MOD')
+        h = dialog(w, '导入 MOD')
         edit = wait(lambda: find(w.pid,'Edit',h), 'picker filename')
         time.sleep(.22)
         assert settext(edit,12,0,str(path))
@@ -193,7 +199,7 @@ def main():
             resource(ext/'一 号.jar','first',[72,130,10])
             resource(ext/'二号.jar','second',[14,52,247])
             w.click(w.width-270,w.height-20)
-            dlg = box('导入 MOD')
+            dlg = dialog(w, '导入 MOD')
             name = wait(lambda: find(w.pid,'Edit',dlg), 'multi filename')
             time.sleep(.25)
             assert settext(name,12,0,str(ext))

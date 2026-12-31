@@ -24,6 +24,18 @@ use serde::Serialize;
 pub use spec::{parse, Kind, PathSpec, Spec};
 use std::collections::BTreeMap;
 
+/// 文件对、归档和工作区共用的小写十六进制内容摘要。
+pub fn sha256(bytes: &[u8]) -> String {
+    use sha2::{Digest, Sha256};
+    format!("{:x}", Sha256::digest(bytes))
+}
+
+/// 生产端和工作台共享的短时文件替换重试。持续占用或权限不足时保留系统错误。
+#[doc(hidden)]
+pub fn replace_file(from: &std::path::Path, to: &std::path::Path) -> std::io::Result<()> {
+    output::retry(|| std::fs::rename(from, to))
+}
+
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 pub const DATA_VERSION: i32 = 3955;
 pub const MINECRAFT_VERSION: &str = "1.21.1";

@@ -270,11 +270,7 @@ fn preview((bounds, edits): (editor::Bounds, Vec<editor::Edit>)) -> Result<()> {
 }
 unsafe fn execute(w: HWND, t: Tool) -> Result<()> {
     use Tool::*;
-    if app(|a| {
-        a.session
-            .as_ref()
-            .is_some_and(|l| l.preview_error.is_some())
-    }) {
+    if app(|a| a.preview_failed()) {
         match t {
             RetryPreview => return app(|a| a.mods.request(Vec::new())),
             Discard => {
@@ -473,12 +469,7 @@ unsafe fn collaboration(w: HWND) -> Result<()> {
     if menu.is_null() {
         return Err("无法打开协作菜单".into());
     }
-    let editable = app(|a| {
-        !a.session
-            .as_ref()
-            .is_some_and(|l| l.preview_error.is_some())
-            && !a.scene.as_ref().is_some_and(|s| s.edit.pending())
-    });
+    let editable = app(|a| !a.has_candidate());
     for (id, name, enabled) in [
         (1, "打开共享工作区…", true),
         (7, "新建空白工作区…", true),

@@ -103,10 +103,6 @@ fn scan(force: bool, notified: bool) -> Result<Option<ModReport>> {
     Ok(Some(summary))
 }
 
-pub fn reload_mods() -> Result<()> {
-    refresh_mods(true).map(|_| ())
-}
-
 pub use jars::ModBatch;
 
 fn atom(v: &str) -> bool {

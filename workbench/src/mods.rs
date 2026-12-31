@@ -6,8 +6,7 @@ use std::{
     io::{self, Read},
     os::windows::{
         ffi::{OsStrExt, OsStringExt},
-        fs::{MetadataExt, OpenOptionsExt},
-        io::AsRawHandle,
+        fs::MetadataExt,
     },
     path::{Path, PathBuf},
     sync::mpsc::{self, Receiver, RecvTimeoutError, Sender, TryRecvError},
@@ -15,99 +14,34 @@ use std::{
 };
 use svoxel::blocks::{self, ModBatch};
 use windows_sys::Win32::{
-    Foundation::{HANDLE, HWND, INVALID_HANDLE_VALUE, WAIT_OBJECT_0, WAIT_TIMEOUT},
+    Foundation::HWND,
     Storage::FileSystem::{
-        FindCloseChangeNotification, FindFirstChangeNotificationW, FindNextChangeNotification,
-        GetFileInformationByHandle, MoveFileW, BY_HANDLE_FILE_INFORMATION,
-        FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT, FILE_NOTIFY_CHANGE_CREATION,
-        FILE_NOTIFY_CHANGE_FILE_NAME, FILE_NOTIFY_CHANGE_LAST_WRITE, FILE_NOTIFY_CHANGE_SIZE,
-        FILE_READ_ATTRIBUTES,
+        MoveFileW, FILE_NOTIFY_CHANGE_CREATION, FILE_NOTIFY_CHANGE_FILE_NAME,
+        FILE_NOTIFY_CHANGE_LAST_WRITE, FILE_NOTIFY_CHANGE_SIZE,
     },
-    System::Threading::WaitForSingleObject,
     UI::{Controls::Dialogs::*, WindowsAndMessaging::*},
 };
 type Result<T> = std::result::Result<T, String>;
 
-// 各进程独立监听。即便复制工具还原了时间戳，内容写入也能触发重新核对。
-// 只在后台轮询或处理业务请求时消费通知，心跳不做文件 I/O。
 #[derive(Default)]
 pub(crate) struct Watch {
-    notification: Option<HANDLE>,
-    directory: Option<[u32; 3]>,
+    resources: crate::watch::DirectoryWatch,
     pub(crate) generation: Vec<u8>,
 }
 
-// 目录被移走时，原监听仍会跟随旧目录。按卷号、文件编号核对当前路径。
-fn directory_id(path: &Path) -> io::Result<[u32; 3]> {
-    let f = File::options()
-        .access_mode(FILE_READ_ATTRIBUTES)
-        .custom_flags(FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT)
-        .open(path)?;
-    let mut info = BY_HANDLE_FILE_INFORMATION::default();
-    if unsafe { GetFileInformationByHandle(f.as_raw_handle(), &mut info) } == 0 {
-        return Err(io::Error::last_os_error());
-    }
-    Ok([
-        info.dwVolumeSerialNumber,
-        info.nFileIndexHigh,
-        info.nFileIndexLow,
-    ])
-}
-
 impl Watch {
-    fn reset(&mut self) {
-        self.directory = None;
-        if let Some(h) = self.notification.take() {
-            unsafe {
-                FindCloseChangeNotification(h);
-            }
-        }
-    }
     pub(crate) fn changed(&mut self) -> bool {
         let Ok(root) = blocks::mods_dir() else {
-            self.reset();
+            self.resources.reset();
             return true;
         };
-        let identity = match directory_id(&root) {
-            Ok(id) => id,
-            Err(error) => {
-                let changed =
-                    self.notification.is_some() || error.kind() != io::ErrorKind::NotFound;
-                self.reset();
-                return changed;
-            }
-        };
-        if self.directory != Some(identity) {
-            self.reset();
-        }
-        if let Some(h) = self.notification {
-            match unsafe { WaitForSingleObject(h, 0) } {
-                WAIT_TIMEOUT => return false,
-                WAIT_OBJECT_0 if unsafe { FindNextChangeNotification(h) } != 0 => return true,
-                _ => self.reset(),
-            }
-        }
-        let name: Vec<_> = root.as_os_str().encode_wide().chain(Some(0)).collect();
-        let h = unsafe {
-            FindFirstChangeNotificationW(
-                name.as_ptr(),
-                0,
-                FILE_NOTIFY_CHANGE_FILE_NAME
-                    | FILE_NOTIFY_CHANGE_SIZE
-                    | FILE_NOTIFY_CHANGE_LAST_WRITE
-                    | FILE_NOTIFY_CHANGE_CREATION,
-            )
-        };
-        if h != INVALID_HANDLE_VALUE {
-            self.directory = Some(identity);
-            self.notification = Some(h);
-        }
-        true
-    }
-}
-impl Drop for Watch {
-    fn drop(&mut self) {
-        self.reset()
+        self.resources.changed(
+            &root,
+            FILE_NOTIFY_CHANGE_FILE_NAME
+                | FILE_NOTIFY_CHANGE_SIZE
+                | FILE_NOTIFY_CHANGE_LAST_WRITE
+                | FILE_NOTIFY_CHANGE_CREATION,
+        )
     }
 }
 
@@ -391,11 +325,7 @@ impl App {
                 if let Some(scene) = &mut self.scene {
                     self.dirty |= scene.pair.refresh_mod_colors();
                 }
-                if self
-                    .session
-                    .as_ref()
-                    .is_some_and(|l| l.preview_error.is_some())
-                {
+                if self.preview_failed() {
                     if let Err(e) = self.retry_candidate() {
                         update.details.push(format!("候选仍需处理，{e}"));
                     }

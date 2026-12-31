@@ -11,6 +11,7 @@ mod sync;
 #[cfg(test)]
 mod tests;
 mod ui;
+mod watch;
 mod workspace;
 
 use canvas::{wide, Canvas};

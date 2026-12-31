@@ -6,7 +6,7 @@ import sys
 src = Path(__file__).resolve().parents[2]
 dest = Path(sys.argv[1]).resolve()
 dest.mkdir(parents=True, exist_ok=False)
-for name in ['Cargo.lock','Cargo.toml','build.rs','build_icon.rs','LICENSE','README.md','使用说明.md','几何测量.md']:
+for name in ['Cargo.lock','Cargo.toml','build.rs','build_windows.rs','build_icon.rs','LICENSE','README.md','使用说明.md','几何测量.md']:
     copyfile(src/name, dest/name)
 for name in ['src','.cargo','data','examples']:
     copytree(src/name,dest/name)

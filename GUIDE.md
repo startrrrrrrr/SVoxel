@@ -1,10 +1,25 @@
-# SVoxel 1.3.1 使用与构建指南
+# SVoxel 1.4.0 使用与构建指南
 
 [项目简介](README.md) · [非商业共享许可](LICENSE) · [建筑展示](docs/gallery.md) · [技术架构](docs/architecture.md)
 
+## 下载与校验
+
+在 [GitHub Releases](https://github.com/startrrrrrrr/SVoxel/releases) 选择 `v1.4.0` 的 Windows x64 ZIP 和 `.zip.sha256` 文件。把两个文件放在同一目录，在该目录打开 PowerShell。校验不通过时请停止解压并重新下载。
+
+```powershell
+$zip = 'svoxel-v1.4.0-win64.zip'
+$expected = ((Get-Content -LiteralPath "$zip.sha256" -Raw).Trim() -split '\s+')[0]
+if ((Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash -ne $expected) {
+    throw 'SHA-256 mismatch'
+}
+Expand-Archive -LiteralPath $zip -DestinationPath .\
+```
+
+解压前请确认目标位置没有同名旧目录。包内 `SHA256SUMS.txt` 列出出厂文件摘要，默认不包含清单自身。已有工作区请先阅读[迁移说明](workbench/协作协议.md)。
+
 ## 选一个起点
 
-解压 `svoxel-v1.3.1-win64.zip` 到可写位置，在同时看到 `SVoxel.exe` 和 `SVoxelWB.exe` 的目录打开 PowerShell。初次使用可以先在工作台练习。无需联网、安装 Rust 或配置模型服务。使用外部 AI 时，由你选择客户端并提供必要的本机文件和命令权限。
+解压 `svoxel-v1.4.0-win64.zip` 到可写位置，在同时看到 `SVoxel.exe` 和 `SVoxelWB.exe` 的目录打开 PowerShell。初次使用可以先在工作台练习。无需联网、安装 Rust 或配置模型服务。使用外部 AI 时，由你选择客户端并提供必要的本机文件和命令权限。
 
 | 要做的事 | 入口 | 预期结果 |
 | --- | --- | --- |
@@ -22,7 +37,7 @@
 .\SVoxelWB.exe --open .\examples\workbench\building.schem .\examples\workbench\building.regions.json
 ```
 
-两条版本命令都应返回 `1.3.1`。检查命令成功时，输出中应有 `ok=true`、`status=ready`、`levels=2`。窗口程序的文本结果请通过管道读取。
+两条版本命令都应返回 `1.4.0`。检查命令成功时，输出中应有 `ok=true`、`status=ready`、`levels=2`。窗口程序的文本结果请通过管道读取。
 
 ## 生成一座新建筑
 
@@ -88,7 +103,7 @@
 
 **让 AI 精修。** 在工作台复制接入指令，粘贴给能在本机执行命令的 AI。比对工作区编号和最近访问。可以先要求“读出西窗的方块和锁区，只提交一格玻璃的预览，由我决定是否保留”。普通调用显示单次验证，持续在线需要[客户端应答](workbench/协作协议.md)。连接状态不会改变权限，区域授权在断线后仍保留。注意“只改这里”限制修改范围，区域授权另从共享工作区菜单设置。
 
-**共享工作区升级**　仅支持当前版工作区。升级前请先在现有工具中复核未处理候选，用“成对另存”导出同稿的 `.schem` 和 `.regions.json`，并备份完整工作区。解压新包到空目录，用这两个文件新建工作区。只迁移已保存的建筑和分区，锁区、授权、待审候选和撤销记录不随文件对迁移。工作台与 AI 命令端必须使用同一份新版程序。 只有线框或单独投影时，请用原设计重新完成实体交付。
+**共享工作区升级**　1.4.0 仅打开由 1.4.0 创建的 `svoxel.workspace.v4` 工作区。旧测试构建即使同为 v4，也要迁移。请先备份完整工作区，在原版工作台复核待审候选，使用“成对另存”保存同一稿的 `.schem` 和 `.regions.json`。将新版解压到新的可写目录，用这两个文件新建工作区。旧锁区、授权、待审候选与撤销历史留在原目录。请重新设置保护区和授权，重新复制 AI 接入指令，确保命令端与窗口使用同一套程序。
 
 ### 交给 MAI 等下游工具
 
@@ -147,6 +162,8 @@ src/surface/mesh.rs 沿浮点曲线采样和弧长构面。refine.rs 根据几�
 [方块数据说明](data/README.md)列出内置方块表的来源和范围。[第三方声明](THIRD_PARTY_NOTICES.txt)列出 Windows x64 版所用的依赖及其许可。
 
 ## 从源码编译
+
+以下构建命令均在源码根目录执行。使用 Windows 发行包时，请先进入包内的 `source/` 目录。
 
 在 Git 源码根目录或完整发布包的 `source/` 下操作，需有 `Cargo.toml`、`workbench/Cargo.toml` 和 `build_icon.rs`。使用稳定版 Rust 和对应 C++ 链接工具。Windows x64 MSVC 目标启用了静态 C 运行库。要写入 Windows 文件版本信息，请使用带 Windows SDK 的 x64 开发者终端，或将环境变量 `RC` 指向 `rc.exe`。两个程序的版本分别来自根目录和 `workbench/` 下的 `Cargo.toml`。
 

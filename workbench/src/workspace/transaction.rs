@@ -23,7 +23,7 @@ fn damaged() -> Fault {
 }
 
 pub(super) fn pending(dir: &Path) -> Result<bool> {
-    Ok(dir.join(JOURNAL).try_exists()? || dir.join(TEMP).try_exists()?)
+    Ok(dir.join(JOURNAL).try_exists()? || dir.join(TEMP).try_exists()? || archive::pending(dir)?)
 }
 
 // 仅在独占 writer.lock 内调用。临时文件不和心跳、只读请求或并发准备阶段共用。
@@ -33,9 +33,20 @@ pub(super) fn write(dir: &Path, dest: &Path, data: &[u8]) -> Result<()> {
     }
     let temp = dir.join(TEMP);
     persist(&temp, data)?;
-    if let Err(e) = fs::rename(&temp, dest) {
+    if let Err(e) = svoxel::replace_file(&temp, dest) {
         let _ = fs::remove_file(&temp);
-        return Err(e.into());
+        let (code, hint) = match e.raw_os_error() {
+            Some(32 | 33) => ("BUSY", "文件正被占用，关闭占用程序后"),
+            Some(5) => ("IO", "请检查文件写入权限或关闭占用程序，再"),
+            _ => ("IO", "请检查目录和磁盘后"),
+        };
+        return Err(err(
+            code,
+            format!(
+                "无法替换 {}，{e}。{hint}使用相同请求号和相同内容重试",
+                dest.display()
+            ),
+        ));
     }
     Ok(())
 }
@@ -49,11 +60,11 @@ pub(super) fn store_locked(dir: &Path, dest: &Path, value: &impl Serialize) -> R
 }
 
 impl Publication {
-    fn begin(old: &Workspace, next: &Workspace, pack: Option<String>) -> Result<()> {
+    fn begin(old: &Workspace, next: &Workspace, event: &[u8], pack: Option<String>) -> Result<()> {
         let record = Self {
             previous: old.head.record.clone(),
             head: next.head.clone(),
-            event_hash: hash(&serde_json::to_vec(&next.book).map_err(|e| e.to_string())?),
+            event_hash: hash(event),
             pack,
         };
         let dest = old.dir.join(JOURNAL);
@@ -170,6 +181,7 @@ pub(super) fn recover(current: &Workspace) -> Result<()> {
         }
         fs::remove_file(temp)?;
     }
+    current.recover_register()?;
     let journal = dir.join(JOURNAL);
     if !journal.try_exists()? {
         return Ok(());
@@ -192,7 +204,7 @@ pub(super) fn recover(current: &Workspace) -> Result<()> {
         return Err(damaged());
     }
     if current.head.record == tx.head.record {
-        if current.head.signature()? != tx.head.signature()? {
+        if current.head != tx.head {
             return Err(damaged());
         }
         if let Some(id) = tx.pack {
@@ -213,13 +225,13 @@ impl Workspace {
         mut staged: Option<&mut Prepared>,
     ) -> Result<u64> {
         let pack = self.plan_archive(old);
-        self.book.head_digest = self.head.signature()?;
+        let event = self.event_bytes()?;
         if child(&self.dir.join("events"), &self.head.record)?.try_exists()?
             || staged.as_ref().is_some_and(|s| s.target.exists())
         {
             return Err(err("EXISTS", "发布对象已存在"));
         }
-        Publication::begin(old, self, pack.as_ref().map(|p| p.id.clone()))?;
+        Publication::begin(old, self, &event, pack.as_ref().map(|p| p.id.clone()))?;
         let result = (|| {
             if let Some(s) = staged.as_mut() {
                 s.install()?;
@@ -227,7 +239,7 @@ impl Workspace {
             if let Some(p) = &pack {
                 p.install(&self.dir)?;
             }
-            self.publish()
+            self.publish(&event)
         })();
         if result.is_ok() {
             if let Some(s) = staged {
@@ -255,20 +267,20 @@ impl Workspace {
         let mut next = self.clone();
         let mut staged = next.apply(cmd, false).unwrap().unwrap();
         let pack = next.plan_archive(self);
-        next.book.head_digest = next.head.signature().unwrap();
-        Publication::begin(self, &next, pack.as_ref().map(|p| p.id.clone())).unwrap();
+        let event = next.event_bytes().unwrap();
+        Publication::begin(self, &next, &event, pack.as_ref().map(|p| p.id.clone())).unwrap();
         staged.install().unwrap();
         staged.published = true;
         if let Some(p) = pack {
             p.install(&self.dir).unwrap()
         }
         if visible {
-            next.publish().unwrap();
+            next.publish(&event).unwrap();
         } else {
-            store_locked(
+            write(
                 &self.dir,
                 &self.dir.join("events").join(&next.head.record),
-                &next.book,
+                &event,
             )
             .unwrap();
         }

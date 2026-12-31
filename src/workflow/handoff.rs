@@ -1,16 +1,12 @@
 //! 一个程序可承接多个委托。已核对的归档可整体移动，内部不保存机器路径。
 use super::{drawing, output, Action, Flow, Model, Result, Target};
+use crate::{output::file_hash, sha256};
 use serde_json::{json, Value};
-use sha2::{Digest, Sha256};
 use std::{
     collections::{BTreeMap, BTreeSet},
     fs, io,
     path::{Path, PathBuf},
 };
-
-pub(super) fn sha256(bytes: &[u8]) -> String {
-    format!("{:x}", Sha256::digest(bytes))
-}
 
 fn directory(path: &Path, create: bool) -> io::Result<()> {
     if !output::plain_path(path, true)? {
@@ -42,14 +38,14 @@ fn valid_name(name: &str) -> bool {
         && !device.is_some_and(|s| s.chars().count() == 1 && s.chars().all(char::is_numeric))
 }
 
-pub(super) struct Task<'a> {
+pub(super) struct Task {
     pub root: PathBuf,
     pub(super) library: PathBuf,
-    name: &'a str,
+    name: String,
 }
 
-impl<'a> Task<'a> {
-    pub fn open(app: &Path, project: Option<&'a str>, action: &mut Action) -> Result<Self> {
+impl Task {
+    pub fn open(app: &Path, project: Option<&str>, action: &mut Action) -> Result<Self> {
         let mut root = app.to_path_buf();
         if let Some(name) = project {
             if !valid_name(name) {
@@ -76,9 +72,21 @@ impl<'a> Task<'a> {
                 output::plain_path(file, false).map_err(|e| e.to_string())?;
             }
         }
+        // Windows 允许同一目录用不同大小写打开，交付始终使用磁盘登记的拼写。
+        let name = if project.is_some() {
+            let actual = fs::canonicalize(&root).map_err(|e| e.to_string())?;
+            let name = actual
+                .file_name()
+                .and_then(|s| s.to_str())
+                .filter(|s| valid_name(s))
+                .ok_or("项目目录名称无效")?;
+            name.to_owned()
+        } else {
+            "建筑".into()
+        };
         Ok(Self {
             root,
-            name: project.unwrap_or("建筑"),
+            name,
             library: app.join("建筑库"),
         })
     }
@@ -156,14 +164,20 @@ impl Assets {
 }
 
 // 只复算当前批准稿，绝不从历史、草稿或外部日志猜测测量结果。
-fn measurements(root: &Path, state: &Flow, unified: bool) -> Result<Option<Vec<u8>>> {
+pub(super) fn query(root: &Path) -> Result<Option<String>> {
     let path = root.join("query.json");
     if !output::plain_path(&path, false).map_err(|e| e.to_string())? {
         return Ok(None);
     }
-    let query = super::read(&path, 256 << 10)?;
-    let response = state.measure(&query, unified)?;
-    let item = json!({"request": super::decode::<Value>(&query)?, "response":super::decode::<Value>(&response)?});
+    super::read(&path, 256 << 10).map(Some)
+}
+
+fn measurements(state: &Flow, unified: bool) -> Result<Option<Vec<u8>>> {
+    let Some(query) = &state.approved_query else {
+        return Ok(None);
+    };
+    let response = state.measure(query, unified)?;
+    let item = json!({"request": super::decode::<Value>(query)?, "response":super::decode::<Value>(&response)?});
     Ok(Some(super::encode(&item)?))
 }
 
@@ -191,7 +205,7 @@ fn pointers(model: &Model, state: &Flow) -> Value {
 }
 
 // 交付前先查重，避免已知冲突时短暂写出正式文件。归档时再核对一次。
-pub(super) fn check_destination(task: &Task<'_>, dest: &Path) -> io::Result<()> {
+fn check_destination(task: &Task, dest: &Path) -> io::Result<()> {
     directory(&task.library, true)?;
     if output::plain_path(dest, true)? {
         return Err(io::Error::other(format!(
@@ -202,14 +216,68 @@ pub(super) fn check_destination(task: &Task<'_>, dest: &Path) -> io::Result<()> 
     Ok(())
 }
 
-pub(super) fn publish(
-    task: &Task<'_>,
+fn header(task: &Task, state: &Flow, model: &Model, revision: &str) -> Value {
+    let namespaces: BTreeSet<_> = model
+        .blocks
+        .values()
+        .filter_map(|(id, _)| id.split_once(':').map(|v| v.0))
+        .filter(|&s| s != "minecraft")
+        .collect();
+    json!({
+        "schema":"svoxel.handoff.v1","status":"verified","building_id":state.session,
+        "name":task.name,"revision":revision,"svoxel_version":model.version,
+        "stage":model.building.as_ref().map_or(Target::Frame, |b|b.stage),
+        "minecraft":{"edition":"java","version":crate::MINECRAFT_VERSION,
+            "data_version":model.data_version,"schematic_version":crate::SCHEMATIC_VERSION},
+        "coordinates":{"order":["x","y","z"],"up":"+y","unit":"block","size":model.size,
+            "schematic_offset":model.min},
+        "non_air_blocks":model.block_count,"required_mod_namespaces":namespaces,
+        "audit_pointers":pointers(model,state)
+    })
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct Delivery<'a> {
+    pub model: &'a Model,
+    pub levels: Option<&'a [u8]>,
+    pub artifacts: &'a [(PathBuf, Vec<u8>); 3],
+}
+
+// 摘要随批准状态原子落盘。先在任务目录建立副本，正式三件组回读后才改名发布。
+pub(super) struct Prepared {
+    pending: Option<PathBuf>,
+    pub seal: String,
+    pub measured: bool,
+}
+impl Prepared {
+    pub fn publish(mut self, dest: &Path) -> io::Result<()> {
+        if dest.try_exists()? {
+            return Err(io::Error::other("建筑归档已存在"));
+        }
+        fs::rename(self.pending.as_ref().unwrap(), dest)?;
+        self.pending = None;
+        Ok(())
+    }
+}
+impl Drop for Prepared {
+    fn drop(&mut self) {
+        if let Some(tmp) = &self.pending {
+            let _ = fs::remove_dir_all(tmp);
+        }
+    }
+}
+
+pub(super) fn prepare(
+    task: &Task,
     dest: &Path,
     state: &Flow,
-    model: &Model,
-    levels: Option<&[u8]>,
-    artifacts: &[(PathBuf, Vec<u8>)],
-) -> io::Result<()> {
+    delivery: Delivery<'_>,
+) -> io::Result<Prepared> {
+    let Delivery {
+        model,
+        levels,
+        artifacts,
+    } = delivery;
     check_destination(task, dest)?;
     let review = state
         .approved
@@ -225,7 +293,12 @@ pub(super) fn publish(
         ));
     }
     fs::create_dir(&tmp)?;
-    let result = (|| {
+    let mut prepared = Prepared {
+        pending: Some(tmp.clone()),
+        seal: String::new(),
+        measured: false,
+    };
+    let result = (|| -> io::Result<String> {
         for dir in ["output", "drawings"] {
             fs::create_dir(tmp.join(dir))?;
         }
@@ -262,9 +335,10 @@ pub(super) fn publish(
             }
             assets.add(&tmp, "wire_preview", "drawings/线框图.png".into(), &bytes)?;
         }
-        match measurements(&task.root, state, model.building.is_some()) {
+        match measurements(state, model.building.is_some()) {
             Ok(Some(bytes)) => {
-                assets.add(&tmp, "measurements", "measurements.json".into(), &bytes)?
+                assets.add(&tmp, "measurements", "measurements.json".into(), &bytes)?;
+                prepared.measured = true;
             }
             Err(e) => eprintln!("未归档可选测量，{e}"),
             Ok(None) => (),
@@ -280,45 +354,42 @@ pub(super) fn publish(
                     io::Error::other(format!("项目 {} 工作台文件对生成失败，{e}", task.name))
                 })?;
         }
-        let namespaces: BTreeSet<_> = model
-            .blocks
-            .values()
-            .filter_map(|(id, _)| id.split_once(':').map(|v| v.0))
-            .filter(|&s| s != "minecraft")
-            .collect();
-        let manifest = json!({
-            "schema":"svoxel.handoff.v1","status":"verified","building_id":state.session,
-            "name":task.name,"revision":review.revision,"svoxel_version":model.version,
-            "stage":model.building.as_ref().map_or(Target::Frame, |b|b.stage),
-            "minecraft":{"edition":"java","version":crate::MINECRAFT_VERSION,
-                "data_version":model.data_version,"schematic_version":crate::SCHEMATIC_VERSION},
-            "coordinates":{"order":["x","y","z"],"up":"+y","unit":"block","size":model.size,
-                "schematic_offset":model.min},
-            "non_air_blocks":model.block_count,"required_mod_namespaces":namespaces,
-            "audit_pointers":pointers(model,state),"files":assets.files,"sha256":assets.hashes,
-            "measurements":assets.files.get("measurements")
-        });
+        let mut manifest = header(task, state, model, &review.revision);
+        manifest["files"] = json!(assets.files);
+        manifest["sha256"] = json!(assets.hashes);
+        manifest["measurements"] = json!(assets.files.get("measurements"));
+        let seal = sha256(&serde_json::to_vec(&manifest)?);
+        if state
+            .delivery_seal
+            .as_ref()
+            .is_some_and(|saved| *saved != seal)
+        {
+            return Err(io::Error::other("恢复的交付清单与批准时不一致"));
+        }
         write(
             &tmp.join("manifest.json"),
             &serde_json::to_vec_pretty(&manifest)?,
         )?;
-        fs::rename(&tmp, dest)
+        Ok(seal)
     })();
-    if result.is_err() {
-        // 仅清理本次成功独占创建的暂存目录，不接管已存在的目录。
-        let _ = fs::remove_dir_all(tmp);
+    prepared.seal = result.map_err(|e| io::Error::other(format!("建筑归档失败，{e}")))?;
+    Ok(prepared)
+}
+
+pub(super) fn verify_stored(task: &Task, dest: &Path, state: &Flow, out: &Path) -> io::Result<()> {
+    output::check_dir(out, true)?;
+    if !output::plain_path(&task.library, true)? || !output::plain_path(dest, true)? {
+        return Err(io::Error::other("建筑库目录缺失"));
     }
-    result.map_err(|e| io::Error::other(format!("建筑归档失败，{e}")))
+    verify(task, dest, state, None)
 }
 
 /// 只按协议中的固定路径读取，不用清单提供的字符串拼接磁盘路径。
 pub(super) fn verify(
-    task: &Task<'_>,
+    task: &Task,
     dest: &Path,
     state: &Flow,
-    model: &Model,
-    levels: Option<&[u8]>,
-    artifacts: &[(PathBuf, Vec<u8>)],
+    rebuilt: Option<Delivery<'_>>,
 ) -> io::Result<()> {
     let bad = || io::Error::other("归档清单、文件或批准稿不一致");
     let path = dest.join("manifest.json");
@@ -327,21 +398,33 @@ pub(super) fn verify(
     }
     let m: Value = serde_json::from_str(&super::read(&path, 1 << 20).map_err(io::Error::other)?)?;
     let revision = &state.approved.as_ref().ok_or_else(bad)?.revision;
-    let structure = model
-        .building
-        .as_ref()
-        .is_some_and(|b| b.stage == Target::Structure);
+    let structure = state.frame_review.is_some();
     if m["schema"] != "svoxel.handoff.v1"
         || m["status"] != "verified"
         || m["name"] != task.name
         || m["building_id"] != state.session
         || m["revision"] != *revision
         || m["stage"] != if structure { "structure" } else { "frame" }
-        || m["non_air_blocks"] != model.block_count
-        || m["coordinates"]["size"] != json!(model.size)
-        || m["coordinates"]["schematic_offset"] != json!(model.min)
     {
         return Err(bad());
+    }
+    if let Some(delivery) = rebuilt {
+        let expected = header(task, state, delivery.model, revision);
+        for (key, value) in expected.as_object().unwrap() {
+            if m.get(key) != Some(value) {
+                return Err(io::Error::other(format!(
+                    "归档清单字段 {key} 与批准稿不一致"
+                )));
+            }
+        }
+    }
+    let digest = sha256(&serde_json::to_vec(&m)?);
+    if state
+        .delivery_seal
+        .as_ref()
+        .is_some_and(|saved| *saved != digest)
+    {
+        return Err(io::Error::other("交付清单摘要与批准时不一致"));
     }
     let files = m["files"].as_object().ok_or_else(bad)?;
     let hashes = m["sha256"].as_object().ok_or_else(bad)?;
@@ -354,9 +437,7 @@ pub(super) fn verify(
         {
             return Err(bad());
         }
-        let mut h = Sha256::new();
-        io::copy(&mut fs::File::open(path)?, &mut h)?;
-        let actual = format!("{:x}", h.finalize());
+        let actual = file_hash(&path)?;
         if hashes.get(key).and_then(Value::as_str) != Some(&actual)
             || expected.is_some_and(|e| e != actual)
         {
@@ -365,12 +446,17 @@ pub(super) fn verify(
         n += 1;
         Ok(())
     };
-    for ((k, name), (_, bytes)) in ["schematic", "preview", "audit"]
+    for (i, (k, name)) in ["schematic", "preview", "audit"]
         .into_iter()
         .zip(output::NAMES)
-        .zip(artifacts)
+        .enumerate()
     {
-        check(k, &format!("output/{name}"), Some(sha256(bytes)))?;
+        let expected = if let Some(delivery) = rebuilt {
+            sha256(&delivery.artifacts[i].1)
+        } else {
+            file_hash(&task.root.join("output").join(name))?
+        };
+        check(k, &format!("output/{name}"), Some(expected))?;
     }
     check(
         "plan",
@@ -379,8 +465,9 @@ pub(super) fn verify(
             state.drawing().map_err(io::Error::other)?.text.as_bytes(),
         )),
     )?;
-    if let Some(svg) = levels {
-        check("floor_plan", "drawings/分层图.svg", Some(sha256(svg)))?;
+    let levels = rebuilt.and_then(|d| d.levels);
+    if levels.is_some() || (rebuilt.is_none() && files.contains_key("floor_plan")) {
+        check("floor_plan", "drawings/分层图.svg", levels.map(sha256))?;
     }
     if let Some(hash) = state
         .wire_sha256
@@ -393,7 +480,39 @@ pub(super) fn verify(
         if m["measurements"] != "measurements.json" {
             return Err(bad());
         }
-        check("measurements", "measurements.json", None)?;
+        // 新任务从批准时保存的原始请求复算，不重新解析、格式化浮点请求。
+        // 依赖缺失时核对已绑定的清单及实物摘要，绝不冒充复算成功。
+        let expected = match rebuilt {
+            Some(d) if state.delivery_seal.is_some() => Some(sha256(
+                &measurements(state, d.model.building.is_some())
+                    .map_err(io::Error::other)?
+                    .ok_or_else(bad)?,
+            )),
+            _ => None,
+        };
+        check("measurements", "measurements.json", expected)?;
+        if state.delivery_seal.is_none() {
+            // 旧任务尚未保存请求，核对归档记录的稿号、阶段和可复算的结果。
+            let text =
+                super::read(&dest.join("measurements.json"), 16 << 20).map_err(io::Error::other)?;
+            let item: Value = serde_json::from_str(&text)?;
+            if item["response"]["revision"] != *revision
+                || item["response"]["stage"] != m["stage"]
+                || item["request"]
+                    .get("revision")
+                    .is_some_and(|id| !id.is_null() && id != revision)
+            {
+                return Err(io::Error::other("测量稿号或阶段与批准稿不一致"));
+            }
+            if let Some(d) = rebuilt {
+                let result = state
+                    .measure(&item["request"].to_string(), d.model.building.is_some())
+                    .map_err(io::Error::other)?;
+                if item["response"] != serde_json::from_str::<Value>(&result)? {
+                    return Err(io::Error::other("测量结果与批准稿复算不一致"));
+                }
+            }
+        }
     }
     if state.require_pair
         || files.contains_key("workbench_schematic")
@@ -402,23 +521,39 @@ pub(super) fn verify(
         if !structure {
             return Err(bad());
         }
-        let (a, b) = crate::pair::encode(
-            model,
-            &state.session,
-            revision,
-            !state.block_revisions.is_empty(),
-        )
-        .map_err(io::Error::other)?;
+        let expected = rebuilt
+            .map(|d| {
+                crate::pair::encode(
+                    d.model,
+                    &state.session,
+                    revision,
+                    !state.block_revisions.is_empty(),
+                )
+            })
+            .transpose()
+            .map_err(io::Error::other)?;
+        let a = "workbench/building.schem";
+        let b = "workbench/building.regions.json";
         check(
             "workbench_schematic",
-            "workbench/building.schem",
-            Some(sha256(&a)),
+            a,
+            expected.as_ref().map(|v| sha256(&v.0)),
         )?;
         check(
             "workbench_regions",
-            "workbench/building.regions.json",
-            Some(sha256(&b)),
+            b,
+            expected.as_ref().map(|v| sha256(&v.1)),
         )?;
+        if rebuilt.is_none() {
+            let pair = crate::pair::read(&dest.join(a), &dest.join(b)).map_err(io::Error::other)?;
+            if pair.info.building_id != state.session
+                || pair.info.revision != *revision
+                || m["non_air_blocks"] != pair.non_air
+                || !pair.enhanced
+            {
+                return Err(bad());
+            }
+        }
     }
     if files.len() != n || hashes.len() != n {
         return Err(bad());

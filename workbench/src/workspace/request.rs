@@ -37,27 +37,56 @@ fn fingerprint(raw: &[u8]) -> Result<String> {
     Ok(hash(v.to_string().as_bytes()))
 }
 
-fn execute(dir: &Path, r: Request, raw: &[u8]) -> Result<Value> {
-    if r.op == "preview_geometry" {
-        if r.edits.is_some()
-            || r.mode.is_some()
-            || r.candidate_id.is_some()
-            || r.target_id.is_some()
+impl Request {
+    // 类型校验无法发现“字段拼对了，用错了操作”。在创建候选或占用请求号前拒绝。
+    fn check_fields(&self) -> Result<()> {
+        let op = self.op.as_str();
+        let opening = matches!(op, "open_pair" | "open_blank");
+        let reading = matches!(op, "read" | "measure");
+        let fields = [
+            ("workspace_id", self.workspace_id.is_some(), !opening),
+            ("base_rev", self.base_rev.is_some(), !opening),
+            ("schematic", self.schematic.is_some(), op == "open_pair"),
+            ("regions", self.regions.is_some(), op == "open_pair"),
+            (
+                "candidate_id",
+                self.candidate_id.is_some(),
+                reading || matches!(op, "read_geometry" | "commit" | "discard"),
+            ),
+            (
+                "box",
+                self.r#box.is_some(),
+                reading || matches!(op, "preview" | "preview_geometry" | "lock"),
+            ),
+            ("boxes", self.boxes.is_some(), reading),
+            ("edits", self.edits.is_some(), op == "preview"),
+            (
+                "geometry",
+                self.geometry.is_some(),
+                op == "preview_geometry",
+            ),
+            ("clear", self.clear.is_some(), op == "preview_geometry"),
+            (
+                "target_id",
+                self.target_id.is_some(),
+                matches!(op, "undo" | "redo" | "read_geometry"),
+            ),
+            ("mode", self.mode.is_some(), op == "lock"),
+            ("parent", self.parent.is_some(), op == "export_pair"),
+            ("walk", self.walk.is_some(), op == "measure"),
+            ("include_cells", self.include_cells.is_some(), reading),
+        ];
+        if let Some((name, _, _)) = fields
+            .iter()
+            .find(|(_, present, allowed)| *present && !allowed)
         {
-            return Err(err(
-                "BAD_REQUEST",
-                "局部几何与单格清单、其他编辑模式不得混用",
-            ));
+            return Err(err("BAD_REQUEST", format!("{op} 不接受字段 {name}")));
         }
-    } else if r.geometry.is_some() || r.clear.is_some() {
-        return Err(err(
-            "BAD_REQUEST",
-            "geometry 和 clear 仅适用于 preview_geometry",
-        ));
+        Ok(())
     }
-    if r.boxes.is_some() && !matches!(r.op.as_str(), "read" | "measure") {
-        return Err(err("BAD_REQUEST", "boxes 仅供读取或测量"));
-    }
+}
+
+fn execute(dir: &Path, r: Request, raw: &[u8]) -> Result<Value> {
     if matches!(r.op.as_str(), "open_pair" | "open_blank") {
         let request = id(&r)?;
         let fp = fingerprint(raw)?;
@@ -68,9 +97,6 @@ fn execute(dir: &Path, r: Request, raw: &[u8]) -> Result<Value> {
                 .ok_or_else(|| err("EXISTS", "指定目录已有工作区，请用 read 或另选新目录"));
         }
         if r.op == "open_blank" {
-            if r.schematic.is_some() || r.regions.is_some() || r.edits.is_some() {
-                return Err(err("BAD_REQUEST", "空白工作区不接受附带的文件和编辑"));
-            }
             return Workspace::create_blank(dir, Some((request, &fp)));
         }
         let a = bytes(need(r.schematic.as_deref(), "schematic")?, 96 << 20)?;
@@ -84,6 +110,11 @@ fn execute(dir: &Path, r: Request, raw: &[u8]) -> Result<Value> {
         .is_some_and(|s| s != &w.head.workspace_id)
     {
         return Err(err("WORKSPACE", "目标工作区不同"));
+    }
+    if matches!(r.op.as_str(), "read" | "measure" | "read_geometry")
+        && r.base_rev.is_some_and(|n| n != w.head.rev)
+    {
+        return Err(err("STALE", "读取目标已变化，请省略 base_rev 读取当前稿"));
     }
     if r.op == "read_geometry" {
         let mut result = w.read_geometry(r.candidate_id.as_deref(), r.target_id.as_deref())?;
@@ -136,19 +167,15 @@ fn execute(dir: &Path, r: Request, raw: &[u8]) -> Result<Value> {
             if live.head.workspace_id != w.head.workspace_id {
                 return Err(err("WORKSPACE", "目标工作区已更换"));
             }
-            if let Some(reply) = live.receipt(&request, &fp)? {
+            if let Some(reply) = live.locked_receipt(&request, &fp)? {
                 return Ok(reply);
             }
             let result = failure(live.info(), Some(&request), f);
-            transaction::store_locked(
-                dir,
-                &Workspace::receipt_path(dir, &request),
-                &Receipt {
-                    id: request,
-                    fingerprint: fp,
-                    reply: result.clone(),
-                },
-            )?;
+            live.store_aux(Receipt {
+                id: request,
+                fingerprint: fp,
+                reply: result.clone(),
+            })?;
             Ok(result)
         }
         result => result,
@@ -194,30 +221,31 @@ fn write(w: &Workspace, r: Request, request: &str, fp: &str) -> Result<Value> {
             let copy = w.pair()?.prepare_copy(&dest)?;
             let _lock = Workspace::guard(dir)?;
             let live = Workspace::read_current(dir)?;
-            if let Some(reply) = live.receipt(request, fp)? {
+            if let Some(reply) = live.locked_receipt(request, fp)? {
                 return Ok(reply);
             }
-            w.check_head()?;
+            w.check_head(&live.head)?;
             let mut reply = w.info();
             reply["request_id"] = json!(request);
             reply["destination"] = json!(dest);
             reply["exported_pair_id"] = json!(copy.pair_id);
             reply["exported_sha256"] = json!(copy.digests);
             let intent = Workspace::export_intent(dir, request);
-            transaction::store_locked(
-                dir,
-                &intent,
-                &Receipt {
-                    id: request.into(),
-                    fingerprint: fp.into(),
-                    reply: reply.clone(),
-                },
-            )?;
+            let receipt = Receipt {
+                id: request.into(),
+                fingerprint: fp.into(),
+                reply: reply.clone(),
+            };
+            transaction::store_locked(dir, &intent, &receipt)?;
             if let Err(message) = copy.publish() {
                 let _ = fs::remove_file(&intent);
                 return Err(err("IO", message));
             }
-            let _ = fs::rename(&intent, Workspace::receipt_path(dir, request));
+            // 导出不产生编辑事件。先登记到与拒绝回执共用的分页表，再结束导出事务。
+            // 目录已经发布，补记失败仍保留原凭据，重试时据两份文件摘要恢复。
+            if live.store_aux(receipt).is_ok() {
+                let _ = fs::rename(&intent, Workspace::receipt_path(dir, request));
+            }
             return Ok(reply);
         }
         _ => return Err(err("UNKNOWN_OP", "不支持该请求")),
@@ -260,6 +288,7 @@ pub(super) fn dispatch(
             err("BAD_REQUEST", e.to_string())
         })?;
         request = id(&r).ok().map(str::to_owned);
+        r.check_fields()?;
         if let Some((expected, watch)) = bound {
             if matches!(r.op.as_str(), "open_pair" | "open_blank")
                 || r.workspace_id.as_deref().is_some_and(|v| v != expected)

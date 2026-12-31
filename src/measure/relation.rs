@@ -16,6 +16,16 @@ struct Pair {
     parallel_contact: bool,
 }
 impl Pair {
+    fn new() -> Self {
+        Self {
+            min: f64::INFINITY,
+            max: -1.,
+            near: [P(0., 0., 0.); 2],
+            far: [P(0., 0., 0.); 2],
+            cross: false,
+            parallel_contact: false,
+        }
+    }
     fn test(&mut self, a: P, b: P) {
         let d = (a - b).dot(a - b);
         if d < self.min {
@@ -30,7 +40,7 @@ impl Pair {
             self.test(p, q)
         }
     }
-    fn segments(&mut self, a: P, b: P, c: P, d: P) {
+    fn segments(&mut self, a: P, b: P, c: P, d: P, prev: [Option<P>; 2]) {
         let u = b - a;
         let v = d - c;
         let n = u.cross(v);
@@ -38,11 +48,25 @@ impl Pair {
         if n2 > 1e-26 * u.dot(u) * v.dot(v) {
             let t = (c - a).cross(v).dot(n) / n2;
             let s = (c - a).cross(u).dot(n) / n2;
-            if (0.0..=1.0).contains(&t) && (0.0..=1.0).contains(&s) {
-                let p = a + u * t;
-                let q = c + v * s;
+            // 以世界坐标的长度容差处理浮点舍入。钳制后再核对空间距离。
+            let in_range = |k: f64, dir: P| (k - k.clamp(0., 1.)).abs() * dir.norm() <= EPS;
+            if in_range(t, u) && in_range(s, v) {
+                let p = a + u * t.clamp(0., 1.);
+                let q = c + v * s.clamp(0., 1.);
                 self.test(p, q);
-                if (p - q).norm() < EPS && t > EPS && s > EPS && t < 1. - EPS && s < 1. - EPS {
+                // 接缝只由后一段计入。折返与真正的端点不算穿交。
+                let interior = |k: f64, origin: P, dir: P, prior: Option<P>| {
+                    let len = dir.norm();
+                    (1. - k) * len > EPS
+                        && (k * len > EPS
+                            || prior.is_some_and(|point| {
+                                let back = origin - point;
+                                back.dot(dir) > 0.
+                                    && back.cross(dir).norm() <= EPS * (back + dir).norm()
+                            }))
+                };
+                if (p - q).norm() < EPS && interior(t, a, u, prev[0]) && interior(s, c, v, prev[1])
+                {
                     self.cross = true
                 }
             }
@@ -73,11 +97,16 @@ impl Pair {
             self.oriented(p, q, flip)
         }
     }
-    fn pierce(&mut self, a: P, b: P, t: Tri) {
+    fn pierce(&mut self, a: P, b: P, t: Tri, prev: Option<P>) {
         let n = normal(t);
         let x = (a - t[0]).dot(n);
         let y = (b - t[0]).dot(n);
         if x * y >= 0. {
+            // 采样点正好在墙上时，检查相邻两段是否穿过同一块有限面，排除洞口。
+            if x.abs() <= EPS && prev.is_some_and(|p| (p - t[0]).dot(n) * y < 0.) && inside(t, a, n)
+            {
+                self.cross = true;
+            }
             return;
         }
         let p = a + (b - a) * (x / (x - y));
@@ -86,7 +115,7 @@ impl Pair {
             self.cross = true
         }
     }
-    fn pieces(&mut self, a: &[P], b: &[P]) {
+    fn pieces(&mut self, a: &[P], b: &[P], prev: [Option<P>; 2]) {
         for &p in a {
             for &q in b {
                 let d = (p - q).dot(p - q);
@@ -107,15 +136,20 @@ impl Pair {
         }
         for (p, q) in edges(a) {
             if let Ok(t) = <&Tri>::try_from(b) {
-                self.pierce(p, q, *t)
+                self.pierce(p, q, *t, prev[0])
             }
             for (x, y) in edges(b) {
-                self.segments(p, q, x, y)
+                let adjacent = if a.len() == 2 && b.len() == 2 {
+                    prev
+                } else {
+                    [None; 2]
+                };
+                self.segments(p, q, x, y, adjacent)
             }
         }
         if let Ok(t) = <&Tri>::try_from(a) {
             for (p, q) in edges(b) {
-                self.pierce(p, q, *t)
+                self.pierce(p, q, *t, prev[1])
             }
         }
     }
@@ -141,20 +175,18 @@ fn pieces(s: &Shape) -> impl Iterator<Item = &[P]> {
     points.windows(width).step_by(stride)
 }
 fn between(a: &Shape, b: &Shape) -> Result<Pair> {
-    let mut ans = Pair {
-        min: f64::INFINITY,
-        max: -1.,
-        near: [P(0., 0., 0.); 2],
-        far: [P(0., 0., 0.); 2],
-        cross: false,
-        parallel_contact: false,
-    };
+    let mut ans = Pair::new();
     if pieces(a).count().saturating_mul(pieces(b).count()) > 2_000_000 {
         return Err("对象配对过多，请缩小到单条边或局部面".into());
     }
-    for p in pieces(a) {
-        for q in pieces(b) {
-            ans.pieces(p, q)
+    let prior = |shape: &Shape, i: usize| match shape {
+        Shape::Line(points, _) if i > 0 => Some(points[i - 1]),
+        _ => None,
+    };
+    for (i, p) in pieces(a).enumerate() {
+        let before = prior(a, i);
+        for (j, q) in pieces(b).enumerate() {
+            ans.pieces(p, q, [before, prior(b, j)])
         }
     }
     Ok(ans)
@@ -250,6 +282,64 @@ fn endpoint(s: &Shape, p: P) -> Option<P> {
     }
 }
 
+// 两个平面各自跨过对方的无限延伸面，不代表有限面穿交。
+// 沿交线扫描三角片的截段。两张面在同一段的两侧都必须有覆盖，
+// 所以三角剖分内缝不会误算成外边界，空洞、共边和单点接触也不会产生穿交。
+fn crossed_faces(a: &Shape, b: &Shape, pa: Plane, pb: Plane, origin: P) -> bool {
+    let axis = pa.normal.cross(pb.normal);
+    let length = axis.norm();
+    if length <= f64::EPSILON {
+        return false;
+    }
+    let axis = axis / length;
+    let mut events = Vec::new();
+    for (shape, plane, base) in [(a, pb, 0), (b, pa, 2)] {
+        for tri in pieces(shape) {
+            let (mut lo, mut hi) = (f64::INFINITY, f64::NEG_INFINITY);
+            let (mut pos, mut neg) = (false, false);
+            for (p, q) in edges(tri) {
+                let (u, v) = (plane.signed(p), plane.signed(q));
+                pos |= u > EPS;
+                neg |= u < -EPS;
+                let hit = if u.abs() <= EPS {
+                    p
+                } else if v.abs() > EPS && u.signum() != v.signum() {
+                    p + (q - p) * (u / (u - v))
+                } else {
+                    continue;
+                };
+                let t = (hit - origin).dot(axis);
+                lo = lo.min(t);
+                hi = hi.max(t);
+            }
+            if hi - lo <= EPS {
+                continue;
+            }
+            for (i, present) in [(base, pos), (base + 1, neg)] {
+                if present {
+                    events.push((lo, i, 1));
+                    events.push((hi, i, -1));
+                }
+            }
+        }
+    }
+    events.sort_unstable_by(|a, b| a.0.total_cmp(&b.0).then_with(|| b.2.cmp(&a.2)));
+    let mut active = [0i32; 4];
+    let mut start = None;
+    for (t, i, delta) in events {
+        if start.is_some_and(|x| t - x > EPS) {
+            return true;
+        }
+        active[i] += delta;
+        if active.iter().all(|&x| x > 0) {
+            start.get_or_insert(t);
+        } else {
+            start = None;
+        }
+    }
+    false
+}
+
 fn topology(
     a: &Shape,
     b: &Shape,
@@ -315,7 +405,14 @@ fn topology(
     {
         return Ok("touching");
     }
-    if d.cross || (pa.is_some() && pb.is_some()) {
+    if let (Some(u), Some(v)) = (pa, pb) {
+        return Ok(if crossed_faces(a, b, u, v, d.near[0]) {
+            "intersecting"
+        } else {
+            "touching"
+        });
+    }
+    if d.cross {
         return Ok("intersecting");
     }
     // 无法从折线唯一恢复解析切点。内部接触不擅自解释成相切或穿越。

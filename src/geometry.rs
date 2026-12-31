@@ -367,10 +367,13 @@ impl Geometry {
 fn constraints(spec: &Spec, ids: &BTreeMap<String, usize>) -> Result<()> {
     let mut budget = 200_000;
     let mut dirs = BTreeMap::new();
+    // 先解析所有引用，再由线框过滤合法辅助边。无闭合约束的路径也可能指定材料。
+    let mut names = BTreeSet::new();
     for path in &spec.paths {
-        if path.smooth_at.is_empty() && path.closed != Some(true) {
-            continue;
+        if path.id.trim().is_empty() || !names.insert(&path.id) || path.edges.is_empty() {
+            return Err(format!("路径需要唯一编号及边，检查 {}", path.id));
         }
+        let constrained = !path.smooth_at.is_empty() || path.closed == Some(true);
         let err = |s: &str| format!("路径 {}，{s}", path.id);
         let mut chain = vec![];
         for key in &path.edges {
@@ -378,6 +381,9 @@ fn constraints(spec: &Spec, ids: &BTreeMap<String, usize>) -> Result<()> {
             let i = *ids
                 .get(key.strip_prefix('-').unwrap_or(key))
                 .ok_or_else(|| err(&format!("缺少边 {key}")))?;
+            if !constrained {
+                continue;
+            }
             let edge = &spec.curves[i];
             if edge.points.len() < 2 {
                 return Err(err(&format!("边 {key} 缺少端点")));
@@ -386,8 +392,8 @@ fn constraints(spec: &Spec, ids: &BTreeMap<String, usize>) -> Result<()> {
             let (a, b) = if reverse { (b, a) } else { (a, b) };
             chain.push((a, b, i, reverse));
         }
-        if chain.is_empty() {
-            return Err(err("未提供用于约束的边"));
+        if !constrained {
+            continue;
         }
         let required: BTreeSet<_> = path.smooth_at.iter().collect();
         let mut pending = required.clone();

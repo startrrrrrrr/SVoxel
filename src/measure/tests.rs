@@ -270,3 +270,89 @@ fn moving_eave_reports_difference_of_relationships() {
     near(&r[0]["delta"]["signed_offsets_b"][0], 0.5);
     near(&r[1]["delta"]["overlap_area"], 4.);
 }
+
+#[test]
+fn splitting_at_a_crossing_does_not_change_topology() {
+    let mid = P(4., 0., 2.);
+    let wall = rect(0., 0., 8., 5.);
+    let split = |d: P| Shape::Line(vec![mid - d, mid, mid + d], [d, d]);
+    let x = split(P(1., 0., 0.));
+    let whole = segment(P(3., 0., 2.), P(5., 0., 2.));
+    let test = |a: &Shape, b: &Shape, k: &str| {
+        for (a, b) in [(a, b), (b, a)] {
+            let v = relation::relate(a, b, None, None).unwrap();
+            assert_eq!(v["topology"], k);
+            near(&v["min_distance"], 0.);
+        }
+    };
+    for up in [P(0., 1., 0.), P(0., -1., 0.)] {
+        let y = split(up);
+        for other in [&wall, &x, &whole] {
+            test(&y, other, "intersecting");
+            test(&segment(mid, mid + up), other, "touching");
+        }
+        let bend = Shape::Line(vec![mid - up, mid, mid + up + P(1., 0., 0.)], [up, up]);
+        test(&bend, &wall, "intersecting");
+        let bounce = Shape::Line(vec![mid + up, mid, mid + up + P(1., 0., 0.)], [up, up]);
+        test(&bounce, &wall, "touching");
+    }
+}
+
+#[test]
+fn decimal_split_has_the_same_crossing_in_both_directions() {
+    let (a, b, c) = (P(10.8, 3., 6.3), P(12.4, 3., 6.3), P(11.6, 3., 6.3));
+    let (d, e) = (P(14.1, 3., 3.4), P(9.1, 3., 9.2));
+    for (x, y) in [(a, b), (b, a)] {
+        let dir = (y - x).unit().unwrap();
+        let line = Shape::Line(vec![x, c, y], [dir, dir]);
+        let topology = |s| relation::relate(&line, &s, None, None).unwrap()["topology"].clone();
+        for (p, q) in [(d, e), (e, d)] {
+            assert_eq!(topology(segment(p, q)), "intersecting");
+            assert_eq!(topology(segment(p, c)), "touching");
+            let dy = P(0., 1e-5, 0.);
+            assert_eq!(topology(segment(p + dy, q + dy)), "disjoint");
+        }
+    }
+}
+
+#[test]
+fn finite_plane_intersection_requires_interior_on_both_sides() {
+    fn panel(lo: f64, hi: f64) -> Shape {
+        let (a, b, c, d) = (P(lo, -2., 2.), P(hi, -2., 2.), P(hi, 2., 2.), P(lo, 2., 2.));
+        Shape::Surface(vec![[a, b, c], [a, c, d]])
+    }
+    fn check(a: &Shape, b: &Shape, expected: &str) {
+        for (x, y) in [(a, b), (b, a)] {
+            assert_eq!(
+                relation::relate(x, y, None, None).unwrap()["topology"],
+                expected
+            );
+        }
+    }
+    let floor = rect(0., 0., 4., 4.);
+    for (x, kind) in [(3., "intersecting"), (4., "touching"), (5., "disjoint")] {
+        check(&floor, &panel(x, x + 4.), kind);
+    }
+    // 交线正好在三角网格的内缝上。
+    let split = |z: f64| match rect(0., z, 4., 2.) {
+        Shape::Surface(v) => v,
+        _ => unreachable!(),
+    };
+    let mut floor = split(0.);
+    floor.extend(split(2.));
+    check(&Shape::Surface(floor), &panel(1., 3.), "intersecting");
+    // 两侧各有面，但只在局部边界接触。额外面片不能填补缺少的一侧。
+    let mut local = split(0.);
+    if let Shape::Surface(other) = rect(3., 2., 1., 2.) {
+        local.extend(other);
+    }
+    check(&Shape::Surface(local), &panel(0., 2.), "touching");
+    // 两个分离的片段只在端点遇到同一条穿过缺口的面。
+    let mut hole = Vec::new();
+    for x in [0., 3.] {
+        if let Shape::Surface(strip) = rect(x, 0., 1., 4.) {
+            hole.extend(strip);
+        }
+    }
+    check(&Shape::Surface(hole), &panel(1., 3.), "touching");
+}

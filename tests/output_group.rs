@@ -193,3 +193,55 @@ fn unfinished_preview_backups_are_not_removed_by_a_restart() {
     assert_eq!(fs::read(&backup).unwrap(), b"saved");
     assert!(!job.0.join(STATE).exists());
 }
+
+// 模拟文件移动前后各个落盘位置，避免依赖进程终止时序。另有真实进程中断复测。
+#[test]
+fn preview_recovery_checks_all_files_before_restoring_or_completing() {
+    use serde_json::json;
+    for moved in [0, 1, 2, 3, 4, 5, 6] {
+        let j = Job::new();
+        j.start();
+        j.preview(HOUSE);
+        let work = j.0.join(".svoxel");
+        let pending = work.join(".SVoxel_flow.pending");
+        fs::create_dir(&pending).unwrap();
+        let state = j.read(STATE);
+        let names = [
+            "SVoxel_flow.json",
+            "SVoxel_flow.png",
+            "SVoxel_flow.geometry.json",
+        ];
+        let before = names.map(|n| fs::read(work.join(n)).unwrap());
+        let mut after = before.clone();
+        for data in &mut after {
+            data.push(b' ');
+        }
+        let files:Vec<_>=(0..3).map(|i|json!({"name":names[i],"prior":svoxel::sha256(&before[i]),"next":svoxel::sha256(&after[i])})).collect();
+        let log = json!({"root":work.canonicalize().unwrap(),"session":state["session"],"revision":state["draft"]["revision"],"files":files});
+        fs::write(pending.join("transaction.json"), log.to_string()).unwrap();
+        for i in 0..3 {
+            let staged = pending.join(format!("new.{i}"));
+            fs::write(&staged, &after[i]).unwrap();
+            let current = work.join(names[i]);
+            if i < moved {
+                fs::rename(&current, pending.join(format!("old.{i}"))).unwrap();
+            }
+            if moved > i + 3 {
+                fs::rename(&staged, current).unwrap();
+            }
+        }
+        if moved == 1 {
+            let last = pending.join("new.2");
+            fs::write(&last, b"changed").unwrap();
+            assert!(!j.exec(&["--start"]));
+            assert!(!work.join(names[0]).exists());
+            fs::write(last, &after[2]).unwrap();
+        }
+        assert!(j.exec(&["--start"]));
+        assert!(!pending.exists());
+        assert_eq!(
+            names.map(|n| fs::read(work.join(n)).unwrap()),
+            if moved > 3 { after } else { before }
+        );
+    }
+}

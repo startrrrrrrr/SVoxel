@@ -9,7 +9,7 @@ import subprocess
 import sys
 import time
 
-from mods import Workbench, read, save, resource, Window, find, wait, post, contents
+from mods import Workbench, read, save, resource, Window, mod_summary
 
 
 def main():
@@ -70,7 +70,7 @@ def main():
 
         window = Window(exe, ws)
         try:
-            time.sleep(.6)
+            window.frame(read(ws/'state.json')['seq'])
             other = lab/'other.jar'
             resource(other, 'bbb', [12, 34, 56])
             stamp = jar.stat()
@@ -82,12 +82,10 @@ def main():
             # Before explicit refresh, an existing client must already see a local write.
             probe('notify_old', 'wbqa:aaa', False)
             probe('notify_new', 'wbqa:bbb', True)
+            window.frame(read(ws/'state.json')['seq'])
             window.click(window.width-169, window.height-20)
-            dlg = wait(lambda: find(window.pid, '#32770'), 'manual refresh')
-            time.sleep(.25)
-            assert '1 个模组' in contents(dlg)
-            assert post(find(window.pid, 'Button', dlg), 245, 0, 0)
-            wait(lambda: not find(window.pid, '#32770'), 'close refresh')
+            summary = mod_summary(window)
+            assert '1 个模组' in summary, summary
             assert (ws/'mods-refresh.json').is_file()
             probe('same_stamp_old', 'wbqa:aaa', False)
             probe('same_stamp_new', 'wbqa:bbb', True)
